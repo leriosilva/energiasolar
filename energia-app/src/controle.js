@@ -1,0 +1,316 @@
+// src/controle.js
+// Módulo "Controle de faturas": painel de faturas salvas × faltantes por instalação e
+// acionamento avulso do robô de faturas (que roda no PC, pelo WhatsApp Web da Enel).
+//
+// Como funciona o acionamento:
+//   1. Na página /controle o administrador pede "Buscar faturas agora" (todas ou uma instalação).
+//      O pedido fica gravado na tabela robo_pedidos com status "pendente".
+//   2. O agente que roda no PC (agente_faturas.py, com o API_TOKEN do robô) consulta
+//      /api/robo/pedido-proximo a cada minuto, executa o robô e devolve o resultado.
+//   3. Ao final de cada execução o robô envia o inventário das pastas (meses salvos no PC e a
+//      lista de contas que a Enel oferece), usado no cálculo das faltantes.
+//
+// Regra de "faltante": todo mês entre a primeira fatura salva (no PC ou na plataforma) e o mês
+// anterior ao atual que não está salvo em lugar nenhum. O mês atual aparece como "aguardando".
+
+import path from "path";
+import { query } from "./db.js";
+
+const TZ = "America/Sao_Paulo";
+const mesAtualBR = (d = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit" }).format(d).slice(0, 7);
+const somaMeses = (ym, n) => {
+  const [a, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 7);
+};
+const semZeros = (c) => String(c || "").replace(/\D/g, "").replace(/^0+/, "");
+const RX_MES = /^(20\d\d)-(0[1-9]|1[0-2])$/;
+const AGENTE_ONLINE_MIN = 5;          // sem sinal há mais que isso = agente offline
+const PEDIDO_TRAVADO_H = 4;            // execução sem notícia há mais que isso = erro
+
+let tabelasOk = null;
+export function garantirTabelas() {
+  if (!tabelasOk) {
+    tabelasOk = query(`
+      CREATE TABLE IF NOT EXISTS robo_inventario (
+        codigo         TEXT PRIMARY KEY,
+        apelido        TEXT,
+        titular        TEXT,
+        distribuidora  TEXT,
+        pasta          TEXT,
+        meses          JSONB NOT NULL DEFAULT '[]',
+        lista_enel     JSONB,
+        lista_enel_em  TEXT,
+        na_planilha    BOOLEAN DEFAULT TRUE,
+        ultimo_status  TEXT,
+        ultimo_obs     TEXT,
+        atualizado_em  TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS robo_pedidos (
+        id            SERIAL PRIMARY KEY,
+        criado_em     TIMESTAMPTZ NOT NULL DEFAULT now(),
+        criado_por    TEXT,
+        alvo          TEXT,
+        modo          TEXT NOT NULL DEFAULT 'faltantes',
+        status        TEXT NOT NULL DEFAULT 'pendente',
+        iniciado_em   TIMESTAMPTZ,
+        atualizado_em TIMESTAMPTZ,
+        concluido_em  TIMESTAMPTZ,
+        resultado     JSONB,
+        log           TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_robo_pedidos_status ON robo_pedidos(status);
+      CREATE TABLE IF NOT EXISTS robo_agente (
+        id          INTEGER PRIMARY KEY,
+        visto_em    TIMESTAMPTZ,
+        maquina     TEXT,
+        versao      TEXT,
+        executando  INTEGER,
+        info        JSONB
+      );`).catch((e) => { tabelasOk = null; throw e; });
+  }
+  return tabelasOk;
+}
+
+/* ------------------------------------------------------------------ cálculo do controle */
+export function calcularControle({ instalacoes, faturas, inventario, mesAtual = mesAtualBR(), janela = 24 }) {
+  const platMeses = new Map();     // instalacao_id -> Set(YYYY-MM)
+  for (const f of faturas) {
+    if (!RX_MES.test(String(f.mes_key || ""))) continue;
+    if (!platMeses.has(f.instalacao_id)) platMeses.set(f.instalacao_id, new Set());
+    platMeses.get(f.instalacao_id).add(f.mes_key);
+  }
+  const inv = new Map(inventario.map((r) => [semZeros(r.codigo), r]));
+  const usadosInv = new Set();
+  const linhas = [];
+
+  const montar = (base) => {
+    const { codigo } = base;
+    const r = inv.get(semZeros(codigo));
+    if (r) usadosInv.add(semZeros(codigo));
+    const pc = new Set((r?.meses || []).filter((m) => RX_MES.test(m)));
+    const plat = base.instalacao_id ? (platMeses.get(base.instalacao_id) || new Set()) : new Set();
+    const enel = new Set((r?.lista_enel || []).filter((m) => RX_MES.test(m)));
+    const todos = new Set([...pc, ...plat]);
+    const ordenados = [...todos].sort();
+    const primeira = ordenados[0] || null, ultima = ordenados[ordenados.length - 1] || null;
+    const faltantes = [];
+    const meses = {};
+    if (primeira) {
+      for (let m = primeira; m <= mesAtual; m = somaMeses(m, 1)) {
+        const emPc = pc.has(m), emPlat = plat.has(m);
+        let st;
+        if (emPc && emPlat) st = "ok";
+        else if (emPc) st = r ? "so_pc" : "ok";
+        else if (emPlat) st = r ? "so_plataforma" : "ok";
+        else if (m === mesAtual) st = "aguardando";
+        else { st = "faltante"; faltantes.push(m); }
+        meses[m] = st;
+      }
+    }
+    const disponiveis = faltantes.filter((m) => enel.has(m));
+    const pendEnvio = base.na_plataforma ? [...pc].filter((m) => !plat.has(m)).sort() : [];
+    let situacao = "em_dia";
+    if (!primeira) situacao = "sem_faturas";
+    else if (faltantes.length) situacao = "faltantes";
+    else if (meses[mesAtual] === "aguardando") situacao = "aguardando";
+    return {
+      ...base,
+      codigo_sem_zeros: semZeros(codigo),
+      no_pc: !!r, pasta: r?.pasta || null, na_planilha: r ? r.na_planilha !== false : false,
+      inventario_em: r?.atualizado_em || null, lista_enel_em: r?.lista_enel_em || null,
+      ultimo_status: r?.ultimo_status || null, ultimo_obs: r?.ultimo_obs || null,
+      primeira, ultima, salvas: todos.size, qtd_pc: pc.size, qtd_plataforma: plat.size,
+      faltantes, disponiveis_enel: disponiveis, pendentes_envio: pendEnvio,
+      situacao, meses,
+    };
+  };
+
+  for (const i of instalacoes) {
+    linhas.push(montar({
+      instalacao_id: i.id, titular_id: i.titular_id, titular: i.titular_nome, codigo: i.codigo,
+      apelido: i.apelido, distribuidora: i.distribuidora, na_plataforma: true,
+    }));
+  }
+  // pastas do PC cuja instalação ainda não foi cadastrada na plataforma
+  for (const r of inventario) {
+    if (usadosInv.has(semZeros(r.codigo))) continue;
+    linhas.push(montar({
+      instalacao_id: null, titular_id: null, titular: r.titular || "(não cadastrado)", codigo: semZeros(r.codigo),
+      apelido: r.apelido, distribuidora: r.distribuidora, na_plataforma: false,
+    }));
+  }
+  linhas.sort((a, b) => (a.titular || "").localeCompare(b.titular || "", "pt-BR") || a.codigo.localeCompare(b.codigo));
+
+  const colunas = [];
+  for (let k = janela - 1; k >= 0; k--) colunas.push(somaMeses(mesAtual, -k));
+  const soma = (f) => linhas.reduce((s, l) => s + f(l), 0);
+  return {
+    mes_atual: mesAtual, colunas, linhas,
+    totais: {
+      instalacoes: linhas.length,
+      salvas: soma((l) => l.salvas),
+      faltantes: soma((l) => l.faltantes.length),
+      instalacoes_com_faltantes: linhas.filter((l) => l.faltantes.length).length,
+      disponiveis_enel: soma((l) => l.disponiveis_enel.length),
+      pendentes_envio: soma((l) => l.pendentes_envio.length),
+      em_dia: linhas.filter((l) => l.situacao === "em_dia" || l.situacao === "aguardando").length,
+      sem_inventario: linhas.filter((l) => !l.no_pc).length,
+    },
+  };
+}
+
+async function dadosControle(usuario) {
+  await garantirTabelas();
+  const [i, f, inv] = await Promise.all([
+    query(`SELECT i.id, i.titular_id, i.codigo, i.apelido, i.distribuidora, t.nome AS titular_nome
+             FROM instalacoes i JOIN titulares t ON t.id = i.titular_id ORDER BY t.nome, i.codigo`),
+    query(`SELECT instalacao_id, mes_key FROM faturas WHERE mes_key ~ '^20[0-9]{2}-[0-9]{2}$'`),
+    query(`SELECT * FROM robo_inventario`),
+  ]);
+  let instalacoes = i.rows, inventario = inv.rows;
+  if (!usuario?.admin) {
+    const ok = usuario?.titulares || new Set();
+    instalacoes = instalacoes.filter((x) => ok.has(Number(x.titular_id)));
+    const codigos = new Set(instalacoes.map((x) => semZeros(x.codigo)));
+    inventario = inventario.filter((r) => codigos.has(semZeros(r.codigo)));   // nada de pastas soltas
+  }
+  return calcularControle({ instalacoes, faturas: f.rows, inventario });
+}
+
+/* ------------------------------------------------------------------ agente / pedidos */
+async function estadoAgente() {
+  await garantirTabelas();
+  // execuções sem notícia há muito tempo viram erro (PC desligado no meio, por exemplo)
+  await query(`UPDATE robo_pedidos SET status='erro', concluido_em=now(),
+                 log = COALESCE(log,'') || E'\n[plataforma] sem notícias do agente há mais de ${PEDIDO_TRAVADO_H} h; execução encerrada.'
+               WHERE status='em_execucao' AND COALESCE(atualizado_em, iniciado_em) < now() - interval '${PEDIDO_TRAVADO_H} hours'`);
+  const a = (await query(`SELECT * FROM robo_agente WHERE id=1`)).rows[0] || null;
+  const online = !!(a?.visto_em && Date.now() - new Date(a.visto_em).getTime() < AGENTE_ONLINE_MIN * 60e3);
+  return { online, visto_em: a?.visto_em || null, maquina: a?.maquina || null, versao: a?.versao || null,
+           executando: a?.executando || null };
+}
+
+async function listarPedidos(limite = 15) {
+  const { rows } = await query(`SELECT id, criado_em, criado_por, alvo, modo, status, iniciado_em, atualizado_em,
+                                       concluido_em, resultado, right(COALESCE(log,''), 4000) AS log
+                                  FROM robo_pedidos ORDER BY id DESC LIMIT $1`, [limite]);
+  return rows;
+}
+
+async function heartbeat(body = {}) {
+  await query(`INSERT INTO robo_agente (id, visto_em, maquina, versao, executando, info)
+               VALUES (1, now(), $1, $2, $3, $4)
+               ON CONFLICT (id) DO UPDATE SET visto_em=now(), maquina=EXCLUDED.maquina, versao=EXCLUDED.versao,
+                 executando=EXCLUDED.executando, info=EXCLUDED.info`,
+    [String(body.maquina || "").slice(0, 80) || null, String(body.versao || "").slice(0, 30) || null,
+     Number.isInteger(body.executando) ? body.executando : null, body.info ? JSON.stringify(body.info) : null]);
+}
+
+/* ------------------------------------------------------------------ rotas */
+export function instalarControle(app, { publicDir }) {
+  const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
+    console.error("[controle]", e); res.status(500).json({ erro: e.message || "Erro interno" });
+  });
+  const soAdmin = (req, res, next) => (req.usuario?.admin ? next() : res.status(403).json({ erro: "Acesso restrito ao administrador." }));
+  garantirTabelas().catch((e) => console.error("[controle] falha ao criar tabelas:", e.message));
+
+  app.get(["/controle", "/controle.html"], (req, res) => res.sendFile(path.join(publicDir, "controle.html")));
+
+  // painel (qualquer usuário logado; usuário comum vê só os titulares liberados)
+  app.get("/api/controle/faturas", wrap(async (req, res) => {
+    const dados = await dadosControle(req.usuario);
+    res.json({ ...dados, admin: !!req.usuario?.admin });
+  }));
+
+  app.get("/api/controle/robo", soAdmin, wrap(async (req, res) => {
+    res.json({ agente: await estadoAgente(), pedidos: await listarPedidos() });
+  }));
+
+  // pedido avulso: { alvo: "66444691" | null (todas), modo: "faltantes" | "varredura" }
+  app.post("/api/controle/pedidos", soAdmin, wrap(async (req, res) => {
+    await garantirTabelas();
+    const alvo = req.body?.alvo ? semZeros(req.body.alvo) : null;
+    const modo = req.body?.modo === "varredura" ? "varredura" : "faltantes";
+    const aberto = await query(`SELECT id, status FROM robo_pedidos WHERE status IN ('pendente','em_execucao')
+                                  AND COALESCE(alvo,'') = COALESCE($1,'') AND modo = $2 LIMIT 1`, [alvo, modo]);
+    if (aberto.rows.length) {
+      return res.status(409).json({ erro: `Já existe um pedido igual ${aberto.rows[0].status === "pendente" ? "na fila" : "em execução"} (nº ${aberto.rows[0].id}).` });
+    }
+    const { rows } = await query(`INSERT INTO robo_pedidos (criado_por, alvo, modo) VALUES ($1,$2,$3) RETURNING *`,
+      [req.usuario?.nome || req.usuario?.usuario || "admin", alvo, modo]);
+    const ag = await estadoAgente();
+    res.status(201).json({ pedido: rows[0], agente: ag,
+      aviso: ag.online ? null : "O agente do PC está offline: o pedido fica na fila e roda quando o computador for ligado." });
+  }));
+
+  app.delete("/api/controle/pedidos/:id", soAdmin, wrap(async (req, res) => {
+    const { rowCount } = await query(`UPDATE robo_pedidos SET status='cancelado', concluido_em=now()
+                                       WHERE id=$1 AND status='pendente'`, [req.params.id]);
+    if (!rowCount) return res.status(409).json({ erro: "Só é possível cancelar pedidos que ainda estão na fila." });
+    res.json({ ok: true });
+  }));
+
+  /* ---- usado pelo agente do PC (API_TOKEN = perfil de administrador) ---- */
+  app.post("/api/robo/heartbeat", soAdmin, wrap(async (req, res) => {
+    await garantirTabelas(); await heartbeat(req.body);
+    res.json({ ok: true });
+  }));
+
+  app.post("/api/robo/pedido-proximo", soAdmin, wrap(async (req, res) => {
+    await garantirTabelas(); await heartbeat(req.body);
+    const { rows } = await query(`
+      UPDATE robo_pedidos SET status='em_execucao', iniciado_em=now(), atualizado_em=now()
+       WHERE id = (SELECT id FROM robo_pedidos WHERE status='pendente' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+      RETURNING id, alvo, modo, criado_em, criado_por`);
+    res.json({ pedido: rows[0] || null });
+  }));
+
+  app.post("/api/robo/pedidos/:id/progresso", soAdmin, wrap(async (req, res) => {
+    await query(`UPDATE robo_pedidos SET atualizado_em=now(), log=$2 WHERE id=$1 AND status='em_execucao'`,
+      [req.params.id, String(req.body?.log || "").slice(-20000)]);
+    await heartbeat({ ...req.body, executando: Number(req.params.id) });
+    res.json({ ok: true });
+  }));
+
+  app.post("/api/robo/pedidos/:id/concluir", soAdmin, wrap(async (req, res) => {
+    const st = ["concluido", "erro"].includes(req.body?.status) ? req.body.status : "erro";
+    await query(`UPDATE robo_pedidos SET status=$2, concluido_em=now(), atualizado_em=now(), resultado=$3,
+                   log=COALESCE($4, log) WHERE id=$1`,
+      [req.params.id, st, req.body?.resultado ? JSON.stringify(req.body.resultado) : null,
+       req.body?.log ? String(req.body.log).slice(-20000) : null]);
+    await heartbeat({ ...req.body, executando: null });
+    res.json({ ok: true });
+  }));
+
+  // inventário das pastas do PC: { instalacoes: [{ codigo, apelido, titular, distribuidora, pasta, meses[],
+  //   lista_enel[], lista_enel_em, na_planilha, ultimo_status, ultimo_obs }] }
+  app.post("/api/robo/inventario", soAdmin, wrap(async (req, res) => {
+    await garantirTabelas();
+    const lista = Array.isArray(req.body?.instalacoes) ? req.body.instalacoes : [];
+    const mes = (a) => (Array.isArray(a) ? [...new Set(a.map(String).filter((m) => RX_MES.test(m)))].sort() : null);
+    let n = 0;
+    for (const x of lista) {
+      const cod = semZeros(x.codigo);
+      if (!cod) continue;
+      await query(`
+        INSERT INTO robo_inventario (codigo, apelido, titular, distribuidora, pasta, meses, lista_enel, lista_enel_em,
+                                     na_planilha, ultimo_status, ultimo_obs, atualizado_em)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now())
+        ON CONFLICT (codigo) DO UPDATE SET apelido=EXCLUDED.apelido, titular=EXCLUDED.titular,
+          distribuidora=EXCLUDED.distribuidora, pasta=EXCLUDED.pasta, meses=EXCLUDED.meses,
+          lista_enel=COALESCE(EXCLUDED.lista_enel, robo_inventario.lista_enel),
+          lista_enel_em=COALESCE(EXCLUDED.lista_enel_em, robo_inventario.lista_enel_em),
+          na_planilha=EXCLUDED.na_planilha,
+          ultimo_status=COALESCE(EXCLUDED.ultimo_status, robo_inventario.ultimo_status),
+          ultimo_obs=COALESCE(EXCLUDED.ultimo_obs, robo_inventario.ultimo_obs),
+          atualizado_em=now()`,
+        [cod, x.apelido || null, x.titular || null, x.distribuidora || null, x.pasta || null,
+         JSON.stringify(mes(x.meses) || []), mes(x.lista_enel) ? JSON.stringify(mes(x.lista_enel)) : null,
+         x.lista_enel_em || null, x.na_planilha !== false, x.ultimo_status || null,
+         x.ultimo_obs ? String(x.ultimo_obs).slice(0, 500) : null]);
+      n++;
+    }
+    res.json({ ok: true, instalacoes: n });
+  }));
+}
