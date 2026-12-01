@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle de faturas · Plataforma de Faturas · Lério &amp; Silva</title>
+<link rel="icon" type="image/svg+xml" href="/logo-simbolo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Public+Sans:wght@400;500;600;700;800&display=swap">
+<style>
+/* Controle de faturas: tema claro fixo, mesma identidade da aba Usinas. */
+:root{
+  --navy:#1a2456; --blue:#3146a3; --gold:#c79a3a;
+  --ink:#172033; --muted:#5d6a84; --line:#dde4f5; --bg:#eef1f9; --card:#ffffff; --soft:#f6f8fd;
+  --ok:#12805c; --ok-bg:#e3f4ec; --warn:#b76a00; --warn-bg:#fdf1de; --bad:#b42318; --bad-bg:#fde8e6;
+  --info:#2f5fb3; --info-bg:#e6eefb;
+  --f-display:'Fraunces',Georgia,serif; --f-body:'Public Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color-scheme: light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg); color:var(--ink); font-family:var(--f-body); font-size:15px; line-height:1.5}
+.wrap{max-width:1240px; margin:0 auto; padding-left:max(16px, env(safe-area-inset-left,0px)); padding-right:max(16px, env(safe-area-inset-right,0px))}
+.num{font-variant-numeric:tabular-nums}
+.hero{background:linear-gradient(100deg, rgba(14,22,55,.97) 0%, rgba(20,30,77,.86) 55%, rgba(28,40,99,.7) 100%), linear-gradient(135deg,#202d6f,#13204a); border-bottom-left-radius:30px; border-bottom-right-radius:30px; color:#fff}
+.hero .wrap{padding-block:26px 30px; display:grid; gap:18px}
+.brand-logo{display:block; height:56px; width:auto; background:#fff; padding:9px 16px; border-radius:14px; box-shadow:0 10px 26px rgba(9,18,56,.28)}
+.hero h1{font-family:var(--f-display); font-weight:600; font-size:clamp(28px,4vw,42px); line-height:1.08; margin:0; text-wrap:balance}
+.hero p{margin:0; color:rgba(234,240,255,.85); max-width:760px}
+.tabs{display:flex; gap:6px; flex-wrap:wrap; margin-top:-20px; position:relative}
+.tab{background:var(--card); border:1px solid var(--line); color:var(--muted); border-radius:12px; padding:9px 16px; font:600 14px var(--f-body); box-shadow:0 6px 16px rgba(15,23,42,.06); text-decoration:none}
+.tab.active{background:var(--navy); color:#fff; border-color:var(--navy)}
+a.tab:not(.active):hover{color:var(--navy); border-color:var(--blue); background:var(--soft)}
+a.tab:focus-visible{outline:2px solid var(--gold); outline-offset:2px}
+main{display:grid; gap:22px; padding-block:22px 48px}
+section{display:grid; gap:12px}
+h2{font-family:var(--f-display); font-weight:600; font-size:22px; margin:0}
+h3{font-size:16px; margin:0}
+.sub{color:var(--muted); margin:0; font-size:14px}
+.head{display:flex; justify-content:space-between; align-items:end; gap:12px; flex-wrap:wrap}
+.panel{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; box-shadow:0 18px 44px rgba(15,23,42,.06); min-width:0}
+.kpis{display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px}
+.kpi{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px 16px; display:grid; gap:2px; min-width:0}
+.kpi .lbl{font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:600}
+.kpi .val{font-size:28px; font-weight:800; color:var(--navy)}
+.kpi .det{font-size:13px; color:var(--muted)}
+.kpi.bad{border-color:#f1c4c0} .kpi.bad .val{color:var(--bad)}
+.kpi.ok .val{color:var(--ok)}
+.pill{display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; border-radius:999px; padding:3px 10px; white-space:nowrap}
+.pill::before{content:""; width:7px; height:7px; border-radius:50%; background:currentColor}
+.pill.ok{color:var(--ok); background:var(--ok-bg)} .pill.warn{color:var(--warn); background:var(--warn-bg)}
+.pill.bad{color:var(--bad); background:var(--bad-bg)} .pill.info{color:var(--info); background:var(--info-bg)}
+.pill.neutro{color:var(--muted); background:var(--soft)}
+button,.btn{font:700 14px var(--f-body); border-radius:11px; padding:9px 16px; cursor:pointer; border:1px solid var(--navy); background:var(--navy); color:#fff}
+button.sec{background:var(--card); color:var(--navy); border-color:var(--line)}
+button.sec:hover{border-color:var(--blue)}
+button:disabled{opacity:.55; cursor:progress}
+button:focus-visible, select:focus-visible, input:focus-visible{outline:2px solid var(--gold); outline-offset:2px}
+select,input[type=search]{font:500 14px var(--f-body); padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink)}
+label.chk{display:inline-flex; gap:6px; align-items:center; font-size:14px; color:var(--ink)}
+.robo-grid{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:18px}
+.acoes{display:grid; gap:10px}
+.acoes .linha{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+.msg{font-size:13px; padding:8px 12px; border-radius:10px; background:var(--soft); border:1px solid var(--line)}
+.msg.bad{background:var(--bad-bg); border-color:#f1c4c0; color:var(--bad)}
+.msg.ok{background:var(--ok-bg); border-color:#bfe3d1; color:var(--ok)}
+.pedidos{display:grid; gap:8px; max-height:360px; overflow:auto}
+.ped{border:1px solid var(--line); border-radius:12px; padding:9px 12px; display:grid; gap:4px; font-size:13px}
+.ped .t{display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap}
+.ped details summary{cursor:pointer; color:var(--blue); font-weight:600}
+.ped pre{white-space:pre-wrap; font-size:12px; background:var(--soft); border-radius:8px; padding:8px; margin:6px 0 0; max-height:220px; overflow:auto}
+.filtros{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse; width:100%; font-size:14px}
+th,td{padding:9px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top}
+th{font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; font-weight:700; white-space:nowrap}
+td small{display:block; color:var(--muted); font-size:12px}
+td.r,th.r{text-align:right}
+.chips{display:flex; gap:4px; flex-wrap:wrap; max-width:380px}
+.chip{font-size:12px; font-weight:700; border-radius:6px; padding:1px 7px; background:var(--bad-bg); color:var(--bad)}
+.chip.enel{outline:1.5px solid var(--bad)}
+.chip.env{background:var(--info-bg); color:var(--info)}
+.mapa{overflow-x:auto}
+.mapa table{font-size:12px; width:auto}
+.mapa th,.mapa td{padding:4px 3px; border:none; text-align:center}
+.mapa th.mes{font-size:10px; letter-spacing:0; text-transform:none; writing-mode:vertical-rl; transform:rotate(180deg); height:52px; color:var(--muted); font-weight:600}
+.mapa td.nome{text-align:left; white-space:nowrap; padding-right:10px; font-size:13px; position:sticky; left:0; background:var(--card)}
+.cel{width:22px; height:22px; border-radius:5px; display:inline-block; border:1px solid transparent}
+.c-ok{background:#2f9e74} .c-so_pc{background:#7fa7e6} .c-so_plataforma{background:#9fd8bf}
+.c-faltante{background:var(--bad)} .c-aguardando{background:#fff; border:1.5px dashed var(--warn)} .c-antes{background:var(--soft); border-color:var(--line)}
+.legenda{display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); align-items:center}
+.legenda span{display:inline-flex; gap:6px; align-items:center}
+.legenda .cel{width:14px; height:14px}
+.nota{font-size:13px; color:var(--muted); margin:0}
+@media (max-width:980px){ .kpis{grid-template-columns:repeat(2,minmax(0,1fr))} .robo-grid{grid-template-columns:1fr} }
+@media (max-width:520px){ .kpi .val{font-size:22px} .brand-logo{height:44px} }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <img class="brand-logo" src="/logo.svg" alt="Lério &amp; Silva — Contabilidade Estratégica" width="246" height="56">
+    <h1>Controle de faturas</h1>
+    <p>Faturas salvas e faltantes de cada instalação, desde a primeira fatura salva, somando as pastas do PC e a plataforma. Daqui também dá para acionar o robô de busca de faturas.</p>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="tabs" aria-label="Abas da plataforma">
+    <a class="tab" href="/">Titulares</a><a class="tab" href="/">Instalações</a><a class="tab" href="/">Upload de Faturas</a><a class="tab" href="/">Análise</a>
+    <a class="tab" href="/usinas">Usinas</a>
+    <a class="tab active" href="/controle" aria-current="page">Controle de faturas</a>
+  </nav>
+
+  <main>
+    <section aria-labelledby="t-resumo">
+      <div class="head"><h2 id="t-resumo">Resumo</h2><p class="sub" id="refTxt"></p></div>
+      <div class="kpis" id="kpis"></div>
+    </section>
+
+    <section id="secRobo" hidden aria-labelledby="t-robo">
+      <div class="head"><h2 id="t-robo">Robô de busca de faturas</h2><span id="agentePill"></span></div>
+      <div class="panel robo-grid">
+        <div class="acoes">
+          <h3>Acionar agora</h3>
+          <p class="nota">O robô roda no seu computador (WhatsApp Web da Enel). O pedido entra na fila e o agente do PC o executa em até 1 minuto. Se a Enel pedir a palavra de verificação, digite-a no WhatsApp.</p>
+          <div class="linha">
+            <button type="button" id="btTodas">Buscar faltantes de todas as instalações</button>
+          </div>
+          <div class="linha">
+            <select id="selInst" aria-label="Instalação"></select>
+            <button type="button" class="sec" id="btUma">Buscar desta instalação</button>
+          </div>
+          <label class="chk"><input type="checkbox" id="chkVarre"> Conferir também a lista completa de contas da Enel (mais demorado)</label>
+          <div id="roboMsg" class="msg" hidden role="status"></div>
+        </div>
+        <div class="acoes">
+          <h3>Últimas execuções</h3>
+          <div class="pedidos" id="pedidos"><p class="nota">Nenhum pedido ainda.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="t-tab">
+      <div class="head">
+        <h2 id="t-tab">Instalações</h2>
+        <div class="filtros">
+          <select id="fTit" aria-label="Filtrar titular"><option value="">Todos os titulares</option></select>
+          <input type="search" id="fTxt" placeholder="Buscar instalação…" aria-label="Buscar instalação">
+          <label class="chk"><input type="checkbox" id="fFalt"> Só com faltantes</label>
+          <button type="button" class="sec" id="btCsv">Exportar CSV</button>
+        </div>
+      </div>
+      <div class="panel tbl">
+        <table>
+          <thead><tr><th>Instalação</th><th>Titular</th><th>Situação</th><th class="r">Salvas</th><th>Período</th><th>Faltantes</th><th>Origem dos dados</th></tr></thead>
+          <tbody id="tbody"><tr><td colspan="7">Carregando…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="nota">Faltante = mês sem fatura salva (nem no PC nem na plataforma) entre a primeira fatura salva e o mês anterior ao atual. <b>Contorno vermelho</b> = a Enel oferece essa conta no WhatsApp, então o robô consegue baixá-la. <span class="chip env">azul</span> = está no PC e ainda não subiu para a plataforma.</p>
+    </section>
+
+    <section aria-labelledby="t-mapa">
+      <div class="head"><h2 id="t-mapa">Mapa dos últimos 24 meses</h2>
+        <div class="legenda">
+          <span><i class="cel c-ok"></i>Salva (PC e plataforma)</span>
+          <span><i class="cel c-so_pc"></i>Só no PC</span>
+          <span><i class="cel c-so_plataforma"></i>Só na plataforma</span>
+          <span><i class="cel c-faltante"></i>Faltante</span>
+          <span><i class="cel c-aguardando"></i>Mês atual (aguardando)</span>
+          <span><i class="cel c-antes"></i>Antes da 1ª fatura</span>
+        </div>
+      </div>
+      <div class="panel mapa"><table id="mapa"></table></div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const mmaa = (ym) => ym ? `${ym.slice(5, 7)}/${ym.slice(0, 4)}` : "—";
+const curto = (ym) => `${ym.slice(5, 7)}/${ym.slice(2, 4)}`;
+const quando = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
+let D = null, ROBO = null, timer = null;
+
+const SIT = {
+  faltantes: ["bad", (l) => `Faltam ${l.faltantes.length}`],
+  aguardando: ["ok", () => "Em dia · aguardando mês atual"],
+  em_dia: ["ok", () => "Em dia"],
+  sem_faturas: ["neutro", () => "Sem faturas"],
+};
+const nomeInst = (l) => `${l.apelido ? esc(l.apelido) + "<small>" : ""}${esc(l.codigo_sem_zeros)}${l.distribuidora ? " · " + esc(l.distribuidora) : ""}${l.apelido ? "</small>" : ""}`;
+
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { location.href = "/login"; throw new Error("login"); }
+  if (!r.ok) throw new Error(j.erro || `Erro ${r.status}`);
+  return j;
+}
+
+function linhasFiltradas() {
+  const tit = $("fTit").value, txt = $("fTxt").value.trim().toLowerCase(), so = $("fFalt").checked;
+  return D.linhas.filter((l) => (!tit || String(l.titular) === tit)
+    && (!txt || [l.codigo_sem_zeros, l.apelido, l.titular, l.distribuidora].join(" ").toLowerCase().includes(txt))
+    && (!so || l.faltantes.length));
+}
+
+function renderKpis() {
+  const t = D.totais;
+  const k = (lbl, val, det, cls = "") => `<div class="kpi ${cls}"><span class="lbl">${lbl}</span><span class="val num">${val}</span><span class="det">${det}</span></div>`;
+  $("kpis").innerHTML =
+    k("Instalações", t.instalacoes, `${t.em_dia} em dia`) +
+    k("Faturas salvas", t.salvas.toLocaleString("pt-BR"), "PC + plataforma") +
+    k("Faltantes", t.faltantes, `${t.instalacoes_com_faltantes} instalação(ões) com lacunas`, t.faltantes ? "bad" : "ok") +
+    k("Disponíveis na Enel", t.disponiveis_enel, "faltantes que o robô consegue baixar", t.disponiveis_enel ? "bad" : "") +
+    k("A enviar à plataforma", t.pendentes_envio, "no PC, ainda não na plataforma");
+  $("refTxt").textContent = `Mês atual: ${mmaa(D.mes_atual)} · ${t.sem_inventario ? t.sem_inventario + " instalação(ões) sem pasta conhecida no PC" : "todas com pasta no PC"}`;
+}
+
+function renderTabela() {
+  const ls = linhasFiltradas();
+  if (!ls.length) { $("tbody").innerHTML = `<tr><td colspan="7">Nenhuma instalação para os filtros escolhidos.</td></tr>`; return; }
+  $("tbody").innerHTML = ls.map((l) => {
+    const [cls, txt] = SIT[l.situacao] || SIT.sem_faturas;
+    const enel = new Set(l.disponiveis_enel);
+    const falt = l.faltantes.length
+      ? `<div class="chips">${l.faltantes.slice().reverse().map((m) => `<span class="chip ${enel.has(m) ? "enel" : ""}" title="${enel.has(m) ? "Disponível no WhatsApp da Enel" : "Não aparece na lista da Enel (baixar pelo site/app)"}">${curto(m)}</span>`).join("")}</div>`
+      : `<span class="nota">—</span>`;
+    const env = l.pendentes_envio.length ? `<div class="chips" style="margin-top:4px">${l.pendentes_envio.map((m) => `<span class="chip env" title="No PC, ainda não enviada à plataforma">${curto(m)}</span>`).join("")}</div>` : "";
+    const origem = [
+      l.na_plataforma ? `Plataforma: ${l.qtd_plataforma}` : `<b style="color:var(--bad)">Não cadastrada na plataforma</b>`,
+      l.no_pc ? `PC: ${l.qtd_pc}${l.inventario_em ? ` <small>atualizado ${quando(l.inventario_em)}</small>` : ""}` : `<small>sem pasta conhecida no PC</small>`,
+      l.lista_enel_em ? `<small>lista da Enel conferida em ${esc(l.lista_enel_em)}</small>` : "",
+    ].join("<br>");
+    return `<tr>
+      <td>${nomeInst(l)}</td>
+      <td>${esc(l.titular)}</td>
+      <td><span class="pill ${cls}">${txt(l)}</span>${l.ultimo_status ? `<small>último robô: ${esc(l.ultimo_status)}</small>` : ""}</td>
+      <td class="r num">${l.salvas}</td>
+      <td class="num">${mmaa(l.primeira)} a ${mmaa(l.ultima)}</td>
+      <td>${falt}${env}</td>
+      <td>${origem}</td></tr>`;
+  }).join("");
+}
+
+function renderMapa() {
+  const ls = linhasFiltradas();
+  const cab = `<tr><th></th>${D.colunas.map((m) => `<th class="mes">${curto(m)}</th>`).join("")}</tr>`;
+  const NOME = { ok: "salva", so_pc: "só no PC", so_plataforma: "só na plataforma", faltante: "FALTANTE", aguardando: "aguardando emissão" };
+  const rows = ls.map((l) => `<tr><td class="nome">${esc(l.apelido || l.codigo_sem_zeros)} <span class="nota">· ${esc(l.codigo_sem_zeros)}</span></td>${
+    D.colunas.map((m) => { const st = l.meses[m] || "antes"; return `<td><i class="cel c-${st}" title="${esc(l.codigo_sem_zeros)} ${mmaa(m)}: ${NOME[st] || "antes da primeira fatura"}"></i></td>`; }).join("")}</tr>`).join("");
+  $("mapa").innerHTML = cab + rows;
+}
+
+function renderFiltros() {
+  const tits = [...new Set(D.linhas.map((l) => l.titular))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const atual = $("fTit").value;
+  $("fTit").innerHTML = `<option value="">Todos os titulares</option>` + tits.map((t) => `<option ${t === atual ? "selected" : ""}>${esc(t)}</option>`).join("");
+  const planilha = D.linhas.filter((l) => l.no_pc && l.na_planilha);
+  const ant = $("selInst").value;
+  $("selInst").innerHTML = planilha.map((l) => `<option value="${esc(l.codigo_sem_zeros)}" ${l.codigo_sem_zeros === ant ? "selected" : ""}>${esc(l.apelido || l.titular)} · ${esc(l.codigo_sem_zeros)}${l.faltantes.length ? ` (faltam ${l.faltantes.length})` : ""}</option>`).join("")
+    || `<option value="">Nenhuma instalação na planilha do robô</option>`;
+}
+
+const ST_PED = { pendente: ["warn", "Na fila"], em_execucao: ["info", "Executando"], concluido: ["ok", "Concluído"], erro: ["bad", "Erro"], cancelado: ["neutro", "Cancelado"] };
+function renderRobo() {
+  const a = ROBO.agente;
+  $("agentePill").innerHTML = a.online
+    ? `<span class="pill ok">Agente do PC online${a.maquina ? " · " + esc(a.maquina) : ""}</span>`
+    : `<span class="pill bad">Agente do PC offline${a.visto_em ? " · visto " + quando(a.visto_em) : ""}</span>`;
+  const ps = ROBO.pedidos;
+  $("pedidos").innerHTML = ps.length ? ps.map((p) => {
+    const [cls, txt] = ST_PED[p.status] || ["neutro", p.status];
+    const r = p.resultado || {};
+    const baix = (r.arquivos || []).length;
+    const resumo = p.status === "concluido" ? `${baix ? `${baix} fatura(s) baixada(s)` : "nenhuma fatura nova"}${r.resumo ? " · " + esc(r.resumo) : ""}` : (r.erro ? esc(r.erro) : "");
+    return `<div class="ped"><div class="t"><b>#${p.id} · ${p.alvo ? "Instalação " + esc(p.alvo) : "Todas as instalações"}${p.modo === "varredura" ? " · lista completa" : ""}</b><span class="pill ${cls}">${txt}</span></div>
+      <span class="nota">Pedido ${quando(p.criado_em)}${p.iniciado_em ? " · início " + quando(p.iniciado_em) : ""}${p.concluido_em ? " · fim " + quando(p.concluido_em) : ""}</span>
+      ${resumo ? `<span>${resumo}</span>` : ""}
+      ${(r.arquivos || []).length ? `<span class="nota">${r.arquivos.map(esc).join(", ")}</span>` : ""}
+      ${p.status === "pendente" ? `<div><button type="button" class="sec" data-cancel="${p.id}">Cancelar</button></div>` : ""}
+      ${p.log ? `<details><summary>Registro</summary><pre>${esc(p.log)}</pre></details>` : ""}</div>`;
+  }).join("") : `<p class="nota">Nenhum pedido ainda.</p>`;
+  $("pedidos").querySelectorAll("[data-cancel]").forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    try { await api(`/api/controle/pedidos/${b.dataset.cancel}`, { method: "DELETE" }); await carregarRobo(); }
+    catch (e) { msg(e.message, "bad"); b.disabled = false; }
+  });
+  const ativo = ps.some((p) => p.status === "pendente" || p.status === "em_execucao");
+  clearTimeout(timer);
+  timer = setTimeout(async () => { await carregarRobo(); if (!ativo) return; await carregarDados(); }, ativo ? 15000 : 60000);
+}
+
+function msg(t, cls = "") { const m = $("roboMsg"); m.hidden = !t; m.className = "msg " + cls; m.textContent = t || ""; }
+
+async function pedir(alvo) {
+  const bts = [$("btTodas"), $("btUma")]; bts.forEach((b) => b.disabled = true);
+  try {
+    const r = await api("/api/controle/pedidos", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ alvo, modo: $("chkVarre").checked ? "varredura" : "faltantes" }) });
+    msg(r.aviso || `Pedido nº ${r.pedido.id} na fila. O agente do PC começa em até 1 minuto.`, r.aviso ? "bad" : "ok");
+    await carregarRobo();
+  } catch (e) { msg(e.message, "bad"); }
+  finally { bts.forEach((b) => b.disabled = false); }
+}
+
+function csv() {
+  const ls = linhasFiltradas();
+  const linhas = [["Titular", "Instalação", "Apelido", "Distribuidora", "Situação", "Salvas", "Primeira", "Última", "Qtd faltantes", "Faltantes", "Disponíveis na Enel", "A enviar à plataforma"]];
+  for (const l of ls) linhas.push([l.titular, l.codigo_sem_zeros, l.apelido || "", l.distribuidora || "", SIT[l.situacao]?.[1](l) || l.situacao,
+    l.salvas, mmaa(l.primeira), mmaa(l.ultima), l.faltantes.length, l.faltantes.map(mmaa).join(" "), l.disponiveis_enel.map(mmaa).join(" "), l.pendentes_envio.map(mmaa).join(" ")]);
+  const txt = "﻿" + linhas.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([txt], { type: "text/csv;charset=utf-8" }));
+  a.download = `controle_faturas_${D.mes_atual}.csv`; a.click(); URL.revokeObjectURL(a.href);
+}
+
+async function carregarDados() {
+  D = await api("/api/controle/faturas");
+  renderFiltros(); renderKpis(); renderTabela(); renderMapa();
+  $("secRobo").hidden = !D.admin;
+}
+async function carregarRobo() {
+  if (!D?.admin) return;
+  ROBO = await api("/api/controle/robo"); renderRobo();
+}
+
+["fTit", "fTxt", "fFalt"].forEach((id) => $(id).addEventListener("input", () => { renderTabela(); renderMapa(); }));
+$("btCsv").onclick = csv;
+$("btTodas").onclick = () => pedir(null);
+$("btUma").onclick = () => $("selInst").value ? pedir($("selInst").value) : msg("Escolha uma instalação.", "bad");
+(async () => {
+  try { await carregarDados(); await carregarRobo(); }
+  catch (e) { if (e.message !== "login") $("tbody").innerHTML = `<tr><td colspan="7">Não consegui carregar: ${esc(e.message)}</td></tr>`; }
+})();
+</script>
+</body>
+</html>
