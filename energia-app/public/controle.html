@@ -102,7 +102,7 @@ td.r,th.r{text-align:right}
   <div class="wrap">
     <img class="brand-logo" src="/logo.svg" alt="Lério &amp; Silva — Contabilidade Estratégica" width="246" height="56">
     <h1>Controle de faturas</h1>
-    <p>Faturas salvas e faltantes de cada instalação, desde a primeira fatura salva, somando as pastas do PC e a plataforma. Daqui também dá para acionar o robô de busca de faturas.</p>
+    <p>Faturas salvas e faltantes de cada instalação a partir de janeiro/2022 (ou da primeira fatura salva, se for posterior), somando as pastas do PC e a plataforma. Daqui também dá para acionar o robô de busca de faturas.</p>
   </div>
 </header>
 
@@ -158,7 +158,7 @@ td.r,th.r{text-align:right}
           <tbody id="tbody"><tr><td colspan="7">Carregando…</td></tr></tbody>
         </table>
       </div>
-      <p class="nota">Faltante = mês sem fatura salva (nem no PC nem na plataforma) entre a primeira fatura salva e o mês anterior ao atual. <b>Contorno vermelho</b> = a Enel oferece essa conta no WhatsApp, então o robô consegue baixá-la. <span class="chip env">azul</span> = está no PC e ainda não subiu para a plataforma.</p>
+      <p class="nota">Faltante = mês sem fatura salva (nem no PC nem na plataforma) entre o início do controle (janeiro/2022 ou a primeira fatura salva, se for posterior) e o mês anterior ao atual. <b>Contorno vermelho</b> = a Enel oferece essa conta no WhatsApp, então o robô consegue baixá-la. <span class="chip env">azul</span> = está no PC e ainda não subiu para a plataforma.</p>
     </section>
 
     <section aria-labelledby="t-mapa">
@@ -169,7 +169,7 @@ td.r,th.r{text-align:right}
           <span><i class="cel c-so_plataforma"></i>Só na plataforma</span>
           <span><i class="cel c-faltante"></i>Faltante</span>
           <span><i class="cel c-aguardando"></i>Mês atual (aguardando)</span>
-          <span><i class="cel c-antes"></i>Antes da 1ª fatura</span>
+          <span><i class="cel c-antes"></i>Fora do controle (antes de 01/2022 ou da 1ª fatura)</span>
         </div>
       </div>
       <div class="panel mapa"><table id="mapa"></table></div>
@@ -217,7 +217,7 @@ function renderKpis() {
     k("Faltantes", t.faltantes, `${t.instalacoes_com_faltantes} instalação(ões) com lacunas`, t.faltantes ? "bad" : "ok") +
     k("Disponíveis na Enel", t.disponiveis_enel, "faltantes que o robô consegue baixar", t.disponiveis_enel ? "bad" : "") +
     k("A enviar à plataforma", t.pendentes_envio, "no PC, ainda não na plataforma");
-  $("refTxt").textContent = `Mês atual: ${mmaa(D.mes_atual)} · ${t.sem_inventario ? t.sem_inventario + " instalação(ões) sem pasta conhecida no PC" : "todas com pasta no PC"}`;
+  $("refTxt").textContent = `Controle desde ${mmaa(D.inicio_controle)} · mês atual: ${mmaa(D.mes_atual)} · ${t.sem_inventario ? t.sem_inventario + " instalação(ões) sem pasta conhecida no PC" : "todas com pasta no PC"}`;
 }
 
 function renderTabela() {
@@ -251,7 +251,7 @@ function renderMapa() {
   const cab = `<tr><th></th>${D.colunas.map((m) => `<th class="mes">${curto(m)}</th>`).join("")}</tr>`;
   const NOME = { ok: "salva", so_pc: "só no PC", so_plataforma: "só na plataforma", faltante: "FALTANTE", aguardando: "aguardando emissão" };
   const rows = ls.map((l) => `<tr><td class="nome">${esc(l.apelido || l.codigo_sem_zeros)} <span class="nota">· ${esc(l.codigo_sem_zeros)}</span></td>${
-    D.colunas.map((m) => { const st = l.meses[m] || "antes"; return `<td><i class="cel c-${st}" title="${esc(l.codigo_sem_zeros)} ${mmaa(m)}: ${NOME[st] || "antes da primeira fatura"}"></i></td>`; }).join("")}</tr>`).join("");
+    D.colunas.map((m) => { const st = l.meses[m] || "antes"; return `<td><i class="cel c-${st}" title="${esc(l.codigo_sem_zeros)} ${mmaa(m)}: ${NOME[st] || "fora do controle"}"></i></td>`; }).join("")}</tr>`).join("");
   $("mapa").innerHTML = cab + rows;
 }
 
