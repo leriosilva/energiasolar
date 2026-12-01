@@ -15,6 +15,7 @@ import { normalizarLinha, normalizarCodigo, parseMes, removerAcentos } from "./s
 import crypto from "crypto";
 import { instalarAutenticacao } from "./src/auth.js";
 import { instalarUsinas } from "./src/usinas.js";
+import { instalarControle } from "./src/controle.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PYTHON_BIN = process.env.PYTHON_BIN || "python3";
@@ -27,6 +28,8 @@ app.use(express.json({ limit: "5mb" }));
 instalarAutenticacao(app, { publicDir: path.join(__dirname, "public") });
 // módulo Usinas: painel, relatório e robô diário do S-Miles (src/usinas.js)
 instalarUsinas(app, { publicDir: path.join(__dirname, "public") });
+// módulo Controle de faturas: faltantes por instalação e pedidos avulsos ao robô (src/controle.js)
+instalarControle(app, { publicDir: path.join(__dirname, "public") });
 app.use(express.static(path.join(__dirname, "public")));
 
 const upload = multer({
