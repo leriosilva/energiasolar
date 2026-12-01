@@ -27,6 +27,8 @@ const semZeros = (c) => String(c || "").replace(/\D/g, "").replace(/^0+/, "");
 const RX_MES = /^(20\d\d)-(0[1-9]|1[0-2])$/;
 const AGENTE_ONLINE_MIN = 5;          // sem sinal há mais que isso = agente offline
 const PEDIDO_TRAVADO_H = 4;            // execução sem notícia há mais que isso = erro
+// data de corte: meses anteriores a ela não entram no controle de faltantes (CONTROLE_INICIO=AAAA-MM no Railway)
+export const INICIO_CONTROLE = RX_MES.test(process.env.CONTROLE_INICIO || "") ? process.env.CONTROLE_INICIO : "2022-01";
 
 let tabelasOk = null;
 export function garantirTabelas() {
@@ -73,7 +75,7 @@ export function garantirTabelas() {
 }
 
 /* ------------------------------------------------------------------ cálculo do controle */
-export function calcularControle({ instalacoes, faturas, inventario, mesAtual = mesAtualBR(), janela = 24 }) {
+export function calcularControle({ instalacoes, faturas, inventario, mesAtual = mesAtualBR(), janela = 24, inicio = INICIO_CONTROLE }) {
   const platMeses = new Map();     // instalacao_id -> Set(YYYY-MM)
   for (const f of faturas) {
     if (!RX_MES.test(String(f.mes_key || ""))) continue;
@@ -96,8 +98,9 @@ export function calcularControle({ instalacoes, faturas, inventario, mesAtual = 
     const primeira = ordenados[0] || null, ultima = ordenados[ordenados.length - 1] || null;
     const faltantes = [];
     const meses = {};
-    if (primeira) {
-      for (let m = primeira; m <= mesAtual; m = somaMeses(m, 1)) {
+    const desde = primeira && primeira < inicio ? inicio : primeira;   // controle começa na data de corte
+    if (desde) {
+      for (let m = desde; m <= mesAtual; m = somaMeses(m, 1)) {
         const emPc = pc.has(m), emPlat = plat.has(m);
         let st;
         if (emPc && emPlat) st = "ok";
@@ -146,7 +149,7 @@ export function calcularControle({ instalacoes, faturas, inventario, mesAtual = 
   for (let k = janela - 1; k >= 0; k--) colunas.push(somaMeses(mesAtual, -k));
   const soma = (f) => linhas.reduce((s, l) => s + f(l), 0);
   return {
-    mes_atual: mesAtual, colunas, linhas,
+    mes_atual: mesAtual, inicio_controle: inicio, colunas, linhas,
     totais: {
       instalacoes: linhas.length,
       salvas: soma((l) => l.salvas),
