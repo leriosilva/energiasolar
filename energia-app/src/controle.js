@@ -248,9 +248,11 @@ export function instalarControle(app, { publicDir }) {
   }));
 
   app.delete("/api/controle/pedidos/:id", soAdmin, wrap(async (req, res) => {
+    // na fila: cancela; "executando" sem notícias há mais de 10 min: encerra (o agente não está mais nele)
     const { rowCount } = await query(`UPDATE robo_pedidos SET status='cancelado', concluido_em=now()
-                                       WHERE id=$1 AND status='pendente'`, [req.params.id]);
-    if (!rowCount) return res.status(409).json({ erro: "Só é possível cancelar pedidos que ainda estão na fila." });
+                                       WHERE id=$1 AND (status='pendente' OR (status='em_execucao'
+                                         AND COALESCE(atualizado_em, iniciado_em) < now() - interval '10 minutes'))`, [req.params.id]);
+    if (!rowCount) return res.status(409).json({ erro: "Este pedido está rodando agora no PC e não pode ser cancelado por aqui." });
     res.json({ ok: true });
   }));
 
@@ -262,6 +264,12 @@ export function instalarControle(app, { publicDir }) {
 
   app.post("/api/robo/pedido-proximo", soAdmin, wrap(async (req, res) => {
     await garantirTabelas(); await heartbeat(req.body);
+    // o agente só pede o próximo quando está livre: execução que ficou "em andamento" foi interrompida
+    // (PC desligado/suspenso, janela do agente fechada ou sem internet no fim)
+    await query(`UPDATE robo_pedidos SET status='erro', concluido_em=now(),
+                   resultado = COALESCE(resultado, '{}'::jsonb) || '{"erro":"Execução interrompida no PC (computador suspenso, agente fechado ou sem internet). Peça de novo."}'::jsonb,
+                   log = COALESCE(log,'') || E'\n[plataforma] execução interrompida; o agente voltou a pedir trabalho sem concluir este pedido.'
+                 WHERE status='em_execucao'`);
     const { rows } = await query(`
       UPDATE robo_pedidos SET status='em_execucao', iniciado_em=now(), atualizado_em=now()
        WHERE id = (SELECT id FROM robo_pedidos WHERE status='pendente' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
