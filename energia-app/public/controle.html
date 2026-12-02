@@ -281,7 +281,8 @@ function renderRobo() {
       <span class="nota">Pedido ${quando(p.criado_em)}${p.iniciado_em ? " · início " + quando(p.iniciado_em) : ""}${p.concluido_em ? " · fim " + quando(p.concluido_em) : ""}</span>
       ${resumo ? `<span>${resumo}</span>` : ""}
       ${(r.arquivos || []).length ? `<span class="nota">${r.arquivos.map(esc).join(", ")}</span>` : ""}
-      ${p.status === "pendente" ? `<div><button type="button" class="sec" data-cancel="${p.id}">Cancelar</button></div>` : ""}
+      ${p.status === "pendente" || (p.status === "em_execucao" && Date.now() - new Date(p.atualizado_em || p.iniciado_em).getTime() > 10 * 60e3)
+        ? `<div>${p.status === "em_execucao" ? `<span class="nota" style="color:var(--bad)">Sem notícias do PC há mais de 10 min. </span>` : ""}<button type="button" class="sec" data-cancel="${p.id}">${p.status === "pendente" ? "Cancelar" : "Encerrar"}</button></div>` : ""}
       ${p.log ? `<details><summary>Registro</summary><pre>${esc(p.log)}</pre></details>` : ""}</div>`;
   }).join("") : `<p class="nota">Nenhum pedido ainda.</p>`;
   $("pedidos").querySelectorAll("[data-cancel]").forEach((b) => b.onclick = async () => {
