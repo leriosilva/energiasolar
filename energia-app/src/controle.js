@@ -31,7 +31,7 @@ const PEDIDO_TRAVADO_H = 4;            // execução sem notícia há mais que i
 export const INICIO_CONTROLE = RX_MES.test(process.env.CONTROLE_INICIO || "") ? process.env.CONTROLE_INICIO : "2022-01";
 
 // a fatura costuma ficar disponível alguns dias depois da leitura do medidor
-export const PRAZO_EMISSAO_DIAS = /^\d+$/.test(process.env.FATURA_PRAZO_DIAS || "") ? Number(process.env.FATURA_PRAZO_DIAS) : 3;
+export const PRAZO_EMISSAO_DIAS = /^\d+$/.test(process.env.FATURA_PRAZO_DIAS || "") ? Number(process.env.FATURA_PRAZO_DIAS) : 5;
 export const hojeBR = (d = new Date()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const horaBR = (d = new Date()) =>
