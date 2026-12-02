@@ -62,6 +62,7 @@ export function garantirTabelas() {
         log           TEXT
       );
       CREATE INDEX IF NOT EXISTS idx_robo_pedidos_status ON robo_pedidos(status);
+      ALTER TABLE robo_pedidos ADD COLUMN IF NOT EXISTS abortar BOOLEAN NOT NULL DEFAULT FALSE;
       CREATE TABLE IF NOT EXISTS robo_agente (
         id          INTEGER PRIMARY KEY,
         visto_em    TIMESTAMPTZ,
@@ -196,7 +197,7 @@ async function estadoAgente() {
 
 async function listarPedidos(limite = 15) {
   const { rows } = await query(`SELECT id, criado_em, criado_por, alvo, modo, status, iniciado_em, atualizado_em,
-                                       concluido_em, resultado, right(COALESCE(log,''), 4000) AS log
+                                       concluido_em, resultado, abortar, right(COALESCE(log,''), 4000) AS log
                                   FROM robo_pedidos ORDER BY id DESC LIMIT $1`, [limite]);
   return rows;
 }
@@ -277,15 +278,29 @@ export function instalarControle(app, { publicDir }) {
     res.json({ pedido: rows[0] || null });
   }));
 
+  // abortar: na fila = cancela na hora; em execução = avisa o agente, que encerra o robô em até ~30 s
+  app.post("/api/controle/pedidos/:id/abortar", soAdmin, wrap(async (req, res) => {
+    await garantirTabelas();
+    const fila = await query(`UPDATE robo_pedidos SET status='cancelado', concluido_em=now()
+                               WHERE id=$1 AND status='pendente'`, [req.params.id]);
+    if (fila.rowCount) return res.json({ ok: true, mensagem: "Pedido retirado da fila." });
+    const exec = await query(`UPDATE robo_pedidos SET abortar=TRUE,
+                                log = COALESCE(log,'') || E'\n[plataforma] abortar solicitado por ' || $2 || ' em ' || to_char(now() AT TIME ZONE 'America/Sao_Paulo','DD/MM HH24:MI')
+                               WHERE id=$1 AND status='em_execucao' RETURNING id`,
+      [req.params.id, req.usuario?.nome || req.usuario?.usuario || "admin"]);
+    if (!exec.rowCount) return res.status(409).json({ erro: "Este pedido não está na fila nem em execução." });
+    res.json({ ok: true, mensagem: "Pedido de abortar enviado: o agente do PC encerra o robô em até 30 segundos." });
+  }));
+
   app.post("/api/robo/pedidos/:id/progresso", soAdmin, wrap(async (req, res) => {
-    await query(`UPDATE robo_pedidos SET atualizado_em=now(), log=$2 WHERE id=$1 AND status='em_execucao'`,
-      [req.params.id, String(req.body?.log || "").slice(-20000)]);
+    const { rows } = await query(`UPDATE robo_pedidos SET atualizado_em=now(), log=$2 WHERE id=$1 AND status='em_execucao'
+                                   RETURNING abortar`, [req.params.id, String(req.body?.log || "").slice(-20000)]);
     await heartbeat({ ...req.body, executando: Number(req.params.id) });
-    res.json({ ok: true });
+    res.json({ ok: true, abortar: !!rows[0]?.abortar });
   }));
 
   app.post("/api/robo/pedidos/:id/concluir", soAdmin, wrap(async (req, res) => {
-    const st = ["concluido", "erro"].includes(req.body?.status) ? req.body.status : "erro";
+    const st = ["concluido", "erro", "abortado"].includes(req.body?.status) ? req.body.status : "erro";
     await query(`UPDATE robo_pedidos SET status=$2, concluido_em=now(), atualizado_em=now(), resultado=$3,
                    log=COALESCE($4, log) WHERE id=$1`,
       [req.params.id, st, req.body?.resultado ? JSON.stringify(req.body.resultado) : null,
