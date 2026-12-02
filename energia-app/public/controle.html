@@ -265,7 +265,7 @@ function renderFiltros() {
     || `<option value="">Nenhuma instalação na planilha do robô</option>`;
 }
 
-const ST_PED = { pendente: ["warn", "Na fila"], em_execucao: ["info", "Executando"], concluido: ["ok", "Concluído"], erro: ["bad", "Erro"], cancelado: ["neutro", "Cancelado"] };
+const ST_PED = { pendente: ["warn", "Na fila"], em_execucao: ["info", "Executando"], concluido: ["ok", "Concluído"], erro: ["bad", "Erro"], cancelado: ["neutro", "Cancelado"], abortado: ["neutro", "Abortado"] };
 function renderRobo() {
   const a = ROBO.agente;
   $("agentePill").innerHTML = a.online
@@ -281,10 +281,19 @@ function renderRobo() {
       <span class="nota">Pedido ${quando(p.criado_em)}${p.iniciado_em ? " · início " + quando(p.iniciado_em) : ""}${p.concluido_em ? " · fim " + quando(p.concluido_em) : ""}</span>
       ${resumo ? `<span>${resumo}</span>` : ""}
       ${(r.arquivos || []).length ? `<span class="nota">${r.arquivos.map(esc).join(", ")}</span>` : ""}
-      ${p.status === "pendente" || (p.status === "em_execucao" && Date.now() - new Date(p.atualizado_em || p.iniciado_em).getTime() > 10 * 60e3)
-        ? `<div>${p.status === "em_execucao" ? `<span class="nota" style="color:var(--bad)">Sem notícias do PC há mais de 10 min. </span>` : ""}<button type="button" class="sec" data-cancel="${p.id}">${p.status === "pendente" ? "Cancelar" : "Encerrar"}</button></div>` : ""}
+      ${p.status === "pendente" ? `<div><button type="button" class="sec" data-cancel="${p.id}">Cancelar</button></div>` : ""}
+      ${p.status === "em_execucao" ? (Date.now() - new Date(p.atualizado_em || p.iniciado_em).getTime() > 10 * 60e3
+        ? `<div><span class="nota" style="color:var(--bad)">Sem notícias do PC há mais de 10 min. </span><button type="button" class="sec" data-cancel="${p.id}">Encerrar</button></div>`
+        : p.abortar ? `<div><span class="pill warn">Abortando… o robô para em até 30 s</span></div>`
+        : `<div><button type="button" class="sec" style="color:var(--bad);border-color:#f1c4c0" data-abort="${p.id}">Abortar execução</button></div>`) : ""}
       ${p.log ? `<details><summary>Registro</summary><pre>${esc(p.log)}</pre></details>` : ""}</div>`;
   }).join("") : `<p class="nota">Nenhum pedido ainda.</p>`;
+  $("pedidos").querySelectorAll("[data-abort]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Abortar a execução do robô agora? As faturas já baixadas ficam salvas no PC.")) return;
+    b.disabled = true;
+    try { const r = await api(`/api/controle/pedidos/${b.dataset.abort}/abortar`, { method: "POST" }); msg(r.mensagem, "ok"); await carregarRobo(); }
+    catch (e) { msg(e.message, "bad"); b.disabled = false; }
+  });
   $("pedidos").querySelectorAll("[data-cancel]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
     try { await api(`/api/controle/pedidos/${b.dataset.cancel}`, { method: "DELETE" }); await carregarRobo(); }
