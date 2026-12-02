@@ -30,6 +30,18 @@ const PEDIDO_TRAVADO_H = 4;            // execução sem notícia há mais que i
 // data de corte: meses anteriores a ela não entram no controle de faltantes (CONTROLE_INICIO=AAAA-MM no Railway)
 export const INICIO_CONTROLE = RX_MES.test(process.env.CONTROLE_INICIO || "") ? process.env.CONTROLE_INICIO : "2022-01";
 
+// a fatura costuma ficar disponível alguns dias depois da leitura do medidor
+export const PRAZO_EMISSAO_DIAS = /^\d+$/.test(process.env.FATURA_PRAZO_DIAS || "") ? Number(process.env.FATURA_PRAZO_DIAS) : 3;
+export const hojeBR = (d = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+const horaBR = (d = new Date()) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+const somaDias = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + Math.round(n)); return d.toISOString().slice(0, 10); };
+const difDias = (a, b) => Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 86400e3);
+const difMeses = (a, b) => { const [y1, m1] = a.split("-").map(Number), [y2, m2] = b.split("-").map(Number); return (y2 - y1) * 12 + (m2 - m1); };
+const dataISO = (t) => { const m = String(t || "").match(/(\d{2})\/(\d{2})\/(20\d\d)/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+const mediana = (a) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); if (!s.length) return NaN; const k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
+
 let tabelasOk = null;
 export function garantirTabelas() {
   if (!tabelasOk) {
@@ -76,13 +88,39 @@ export function garantirTabelas() {
 }
 
 /* ------------------------------------------------------------------ cálculo do controle */
-export function calcularControle({ instalacoes, faturas, inventario, mesAtual = mesAtualBR(), janela = 24, inicio = INICIO_CONTROLE }) {
+export function calcularControle({ instalacoes, faturas, inventario, mesAtual = mesAtualBR(), janela = 24, inicio = INICIO_CONTROLE,
+                                   hoje = hojeBR(), prazo = PRAZO_EMISSAO_DIAS }) {
   const platMeses = new Map();     // instalacao_id -> Set(YYYY-MM)
+  const leituras = new Map();      // instalacao_id -> [{ mes, data, dias }]
   for (const f of faturas) {
     if (!RX_MES.test(String(f.mes_key || ""))) continue;
     if (!platMeses.has(f.instalacao_id)) platMeses.set(f.instalacao_id, new Set());
     platMeses.get(f.instalacao_id).add(f.mes_key);
+    const d = dataISO(f.leitura);
+    if (d) {
+      if (!leituras.has(f.instalacao_id)) leituras.set(f.instalacao_id, []);
+      leituras.get(f.instalacao_id).push({ mes: f.mes_key, data: d, dias: Number(f.dias) || NaN });
+    }
   }
+
+  // previsão de leitura: última leitura conhecida + intervalo típico entre leituras da própria instalação
+  const previsao = (instId) => {
+    const ls = (leituras.get(instId) || []).sort((a, b) => a.data.localeCompare(b.data));
+    if (!ls.length) return null;
+    const ult = ls[ls.length - 1];
+    const difs = [];
+    for (let k = Math.max(1, ls.length - 6); k < ls.length; k++) {
+      const meses = difMeses(ls[k - 1].mes, ls[k].mes);
+      if (meses >= 1) difs.push(difDias(ls[k - 1].data, ls[k].data) / meses);
+    }
+    let intervalo = mediana(difs);
+    if (!Number.isFinite(intervalo)) intervalo = mediana(ls.slice(-6).map((x) => x.dias));
+    if (!Number.isFinite(intervalo)) intervalo = 30;
+    intervalo = Math.min(35, Math.max(26, intervalo));
+    // leitura prevista do mês m (posterior à última leitura) e a data a partir da qual a fatura deve existir
+    const para = (m) => { const n = difMeses(ult.mes, m); const leit = somaDias(ult.data, intervalo * n); return { leitura: leit, disponivel: somaDias(leit, prazo) }; };
+    return { ultima_leitura: ult.data, ultima_mes: ult.mes, intervalo: Math.round(intervalo * 10) / 10, para };
+  };
   const inv = new Map(inventario.map((r) => [semZeros(r.codigo), r]));
   const usadosInv = new Set();
   const linhas = [];
@@ -97,19 +135,33 @@ export function calcularControle({ instalacoes, faturas, inventario, mesAtual = 
     const todos = new Set([...pc, ...plat]);
     const ordenados = [...todos].sort();
     const primeira = ordenados[0] || null, ultima = ordenados[ordenados.length - 1] || null;
-    const faltantes = [];
+    const faltantes = [], aguardando = [];
     const meses = {};
+    const prev = base.instalacao_id ? previsao(base.instalacao_id) : null;
     const desde = primeira && primeira < inicio ? inicio : primeira;   // controle começa na data de corte
+    let proxima = null;
     if (desde) {
-      for (let m = desde; m <= mesAtual; m = somaMeses(m, 1)) {
+      // vai até o mês da próxima leitura prevista (pode ser o mês seguinte ao atual)
+      let ate = mesAtual;
+      if (prev) { const p1 = prev.para(somaMeses(ultima, 1)); if (p1.leitura.slice(0, 7) > ate) ate = p1.leitura.slice(0, 7); }
+      for (let m = desde; m <= ate; m = somaMeses(m, 1)) {
         const emPc = pc.has(m), emPlat = plat.has(m);
         let st;
         if (emPc && emPlat) st = "ok";
         else if (emPc) st = r ? "so_pc" : "ok";
         else if (emPlat) st = r ? "so_plataforma" : "ok";
-        else if (m === mesAtual) st = "aguardando";
+        else if (prev && m > prev.ultima_mes) {
+          // depois da última leitura conhecida: só é faltante quando a fatura já deveria ter saído
+          const p = prev.para(m);
+          if (p.disponivel <= hoje) { st = "faltante"; faltantes.push(m); }
+          else { st = "aguardando"; aguardando.push({ mes: m, leitura_prevista: p.leitura, disponivel_em: p.disponivel }); }
+        } else if (!prev && m >= mesAtual) { st = "aguardando"; aguardando.push({ mes: m, leitura_prevista: null, disponivel_em: null }); }
         else { st = "faltante"; faltantes.push(m); }
-        meses[m] = st;
+        if (m <= mesAtual) meses[m] = st;
+      }
+      if (prev) {
+        const prox = somaMeses(prev.ultima_mes, 1);
+        proxima = { mes: prox, ...prev.para(prox) };
       }
     }
     const disponiveis = faltantes.filter((m) => enel.has(m));
@@ -117,7 +169,7 @@ export function calcularControle({ instalacoes, faturas, inventario, mesAtual = 
     let situacao = "em_dia";
     if (!primeira) situacao = "sem_faturas";
     else if (faltantes.length) situacao = "faltantes";
-    else if (meses[mesAtual] === "aguardando") situacao = "aguardando";
+    else if (aguardando.length) situacao = "aguardando";
     return {
       ...base,
       codigo_sem_zeros: semZeros(codigo),
@@ -126,6 +178,8 @@ export function calcularControle({ instalacoes, faturas, inventario, mesAtual = 
       ultimo_status: r?.ultimo_status || null, ultimo_obs: r?.ultimo_obs || null,
       primeira, ultima, salvas: todos.size, qtd_pc: pc.size, qtd_plataforma: plat.size,
       faltantes, disponiveis_enel: disponiveis, pendentes_envio: pendEnvio,
+      aguardando, ultima_leitura: prev?.ultima_leitura || null, intervalo_leitura: prev?.intervalo || null,
+      proxima_leitura: proxima?.leitura || null, proxima_disponivel_em: proxima?.disponivel || null,
       situacao, meses,
     };
   };
@@ -150,7 +204,7 @@ export function calcularControle({ instalacoes, faturas, inventario, mesAtual = 
   for (let k = janela - 1; k >= 0; k--) colunas.push(somaMeses(mesAtual, -k));
   const soma = (f) => linhas.reduce((s, l) => s + f(l), 0);
   return {
-    mes_atual: mesAtual, inicio_controle: inicio, colunas, linhas,
+    mes_atual: mesAtual, hoje, prazo_emissao_dias: prazo, inicio_controle: inicio, colunas, linhas,
     totais: {
       instalacoes: linhas.length,
       salvas: soma((l) => l.salvas),
@@ -169,7 +223,7 @@ async function dadosControle(usuario) {
   const [i, f, inv] = await Promise.all([
     query(`SELECT i.id, i.titular_id, i.codigo, i.apelido, i.distribuidora, t.nome AS titular_nome
              FROM instalacoes i JOIN titulares t ON t.id = i.titular_id ORDER BY t.nome, i.codigo`),
-    query(`SELECT instalacao_id, mes_key FROM faturas WHERE mes_key ~ '^20[0-9]{2}-[0-9]{2}$'`),
+    query(`SELECT instalacao_id, mes_key, leitura, dias FROM faturas WHERE mes_key ~ '^20[0-9]{2}-[0-9]{2}$'`),
     query(`SELECT * FROM robo_inventario`),
   ]);
   let instalacoes = i.rows, inventario = inv.rows;
@@ -211,13 +265,57 @@ async function heartbeat(body = {}) {
      Number.isInteger(body.executando) ? body.executando : null, body.info ? JSON.stringify(body.info) : null]);
 }
 
+/* ------------------------------------------------------------------ busca automática programada */
+// Uma vez por dia (FATURAS_ROBO_HORARIO, padrão 09:20 de Brasília) a plataforma olha as faturas devidas
+// (faltantes cuja data prevista de emissão já passou) e, se houver, põe na fila um pedido só com essas
+// instalações. Nada devido = nenhuma conversa com a Enel. FATURAS_AGENDAMENTO=nao desliga.
+export const HORARIO_BUSCA = /^\d{2}:\d{2}$/.test(process.env.FATURAS_ROBO_HORARIO || "") ? process.env.FATURAS_ROBO_HORARIO : "09:20";
+const agendamentoLigado = () => !/^(nao|não|false|0)$/i.test(process.env.FATURAS_AGENDAMENTO || "");
+
+// instalações que o robô (WhatsApp da Enel) consegue buscar e que têm fatura devida
+// (Enel, na planilha do robô; meses recentes ou que a Enel ainda lista no WhatsApp)
+function devidasParaRobo(dados) {
+  const corte = somaMeses(dados.mes_atual, -13);
+  return dados.linhas
+    .filter((l) => !/energisa/i.test(l.distribuidora || "") && (l.no_pc ? l.na_planilha : /enel/i.test(l.distribuidora || "")))
+    .map((l) => ({ ...l, faltantes: l.faltantes.filter((m) => m >= corte || l.disponiveis_enel.includes(m)) }))
+    .filter((l) => l.faltantes.length);
+}
+
+let ultimoDiaAgendado = null;
+export async function rodarAgendamento({ forcar = false } = {}) {
+  await garantirTabelas();
+  const hoje = hojeBR();
+  if (!forcar && (ultimoDiaAgendado === hoje || horaBR() < HORARIO_BUSCA)) return null;
+  const ja = await query(`SELECT id FROM robo_pedidos WHERE criado_por='agendamento'
+                            AND (criado_em AT TIME ZONE 'America/Sao_Paulo')::date = $1::date LIMIT 1`, [hoje]);
+  if (ja.rows.length && !forcar) { ultimoDiaAgendado = hoje; return null; }
+  const dados = await dadosControle({ admin: true });
+  const alvo = devidasParaRobo(dados).map((l) => l.codigo_sem_zeros);
+  ultimoDiaAgendado = hoje;
+  if (!alvo.length) { console.log("[controle] agendamento: nenhuma fatura devida hoje; o robô não vai rodar."); return { criado: false, alvo }; }
+  const aberto = await query(`SELECT id FROM robo_pedidos WHERE status IN ('pendente','em_execucao') LIMIT 1`);
+  if (aberto.rows.length) { console.log("[controle] agendamento: já há pedido na fila/em execução."); return { criado: false, alvo }; }
+  const { rows } = await query(`INSERT INTO robo_pedidos (criado_por, alvo, modo) VALUES ('agendamento', $1, 'faltantes') RETURNING id`, [alvo.join(",")]);
+  console.log(`[controle] agendamento: pedido ${rows[0].id} para ${alvo.join(", ")}`);
+  return { criado: true, pedido: rows[0].id, alvo };
+}
+
+function iniciarAgendamento() {
+  if (!agendamentoLigado()) { console.log("[controle] busca automática de faturas desligada"); return; }
+  console.log(`[controle] busca automática de faturas: todo dia às ${HORARIO_BUSCA} (Brasília), só se houver fatura devida`);
+  const tick = () => rodarAgendamento().catch((e) => console.error("[controle] agendamento:", e.message));
+  setInterval(tick, 5 * 60 * 1000).unref?.();
+  setTimeout(tick, 30 * 1000);
+}
+
 /* ------------------------------------------------------------------ rotas */
 export function instalarControle(app, { publicDir }) {
   const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
     console.error("[controle]", e); res.status(500).json({ erro: e.message || "Erro interno" });
   });
   const soAdmin = (req, res, next) => (req.usuario?.admin ? next() : res.status(403).json({ erro: "Acesso restrito ao administrador." }));
-  garantirTabelas().catch((e) => console.error("[controle] falha ao criar tabelas:", e.message));
+  garantirTabelas().then(iniciarAgendamento).catch((e) => console.error("[controle] falha ao criar tabelas:", e.message));
 
   app.get(["/controle", "/controle.html"], (req, res) => res.sendFile(path.join(publicDir, "controle.html")));
 
@@ -228,7 +326,23 @@ export function instalarControle(app, { publicDir }) {
   }));
 
   app.get("/api/controle/robo", soAdmin, wrap(async (req, res) => {
-    res.json({ agente: await estadoAgente(), pedidos: await listarPedidos() });
+    const dados = await dadosControle({ admin: true });
+    const devidas = devidasParaRobo(dados);
+    const proximas = dados.linhas.filter((l) => !/energisa/i.test(l.distribuidora || "") && l.proxima_disponivel_em && !l.faltantes.length)
+      .map((l) => ({ codigo: l.codigo_sem_zeros, apelido: l.apelido, disponivel_em: l.proxima_disponivel_em }))
+      .sort((a, b) => a.disponivel_em.localeCompare(b.disponivel_em));
+    res.json({ agente: await estadoAgente(), pedidos: await listarPedidos(),
+      agendamento: { ligado: agendamentoLigado(), horario: HORARIO_BUSCA, prazo_emissao_dias: PRAZO_EMISSAO_DIAS,
+        devidas: devidas.map((l) => ({ codigo: l.codigo_sem_zeros, apelido: l.apelido, faltantes: l.faltantes })),
+        proxima: proximas[0] || null } });
+  }));
+
+  // plano para o robô: o que já é devido e o que ainda aguarda leitura/emissão (não deve ser pedido à Enel)
+  app.get("/api/robo/plano", soAdmin, wrap(async (req, res) => {
+    const dados = await dadosControle({ admin: true });
+    res.json({ hoje: dados.hoje, prazo_emissao_dias: dados.prazo_emissao_dias,
+      instalacoes: dados.linhas.map((l) => ({ codigo: l.codigo_sem_zeros, faltantes: l.faltantes, aguardando: l.aguardando,
+        ultima_leitura: l.ultima_leitura, proxima_leitura: l.proxima_leitura, proxima_disponivel_em: l.proxima_disponivel_em })) });
   }));
 
   // pedido avulso: { alvo: "66444691" | null (todas), modo: "faltantes" | "varredura" }
