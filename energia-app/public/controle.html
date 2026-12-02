@@ -134,6 +134,7 @@ td.r,th.r{text-align:right}
           </div>
           <label class="chk"><input type="checkbox" id="chkVarre"> Conferir também a lista completa de contas da Enel (mais demorado)</label>
           <div id="roboMsg" class="msg" hidden role="status"></div>
+          <p class="nota" id="agendaTxt"></p>
         </div>
         <div class="acoes">
           <h3>Últimas execuções</h3>
@@ -158,7 +159,7 @@ td.r,th.r{text-align:right}
           <tbody id="tbody"><tr><td colspan="7">Carregando…</td></tr></tbody>
         </table>
       </div>
-      <p class="nota">Faltante = mês sem fatura salva (nem no PC nem na plataforma) entre o início do controle (janeiro/2022 ou a primeira fatura salva, se for posterior) e o mês anterior ao atual. <b>Contorno vermelho</b> = a Enel oferece essa conta no WhatsApp, então o robô consegue baixá-la. <span class="chip env">azul</span> = está no PC e ainda não subiu para a plataforma.</p>
+      <p class="nota">Faltante = mês sem fatura salva (nem no PC nem na plataforma) desde o início do controle (janeiro/2022 ou a primeira fatura salva, se for posterior). A conta seguinte à última leitura só vira faltante depois da data prevista da próxima leitura (última leitura + intervalo habitual da instalação) mais alguns dias para a emissão; antes disso aparece como "em dia". <b>Contorno vermelho</b> = a Enel oferece essa conta no WhatsApp, então o robô consegue baixá-la. <span class="chip env">azul</span> = está no PC e ainda não subiu para a plataforma.</p>
     </section>
 
     <section aria-labelledby="t-mapa">
@@ -182,12 +183,13 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const mmaa = (ym) => ym ? `${ym.slice(5, 7)}/${ym.slice(0, 4)}` : "—";
 const curto = (ym) => `${ym.slice(5, 7)}/${ym.slice(2, 4)}`;
+const dm = (iso) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "—";
 const quando = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 let D = null, ROBO = null, timer = null;
 
 const SIT = {
   faltantes: ["bad", (l) => `Faltam ${l.faltantes.length}`],
-  aguardando: ["ok", () => "Em dia · aguardando mês atual"],
+  aguardando: ["ok", (l) => l.aguardando?.[0]?.disponivel_em ? `Em dia · próxima conta a partir de ${dm(l.aguardando[0].disponivel_em)}` : "Em dia · aguardando próxima leitura"],
   em_dia: ["ok", () => "Em dia"],
   sem_faturas: ["neutro", () => "Sem faturas"],
 };
@@ -240,7 +242,7 @@ function renderTabela() {
       <td>${esc(l.titular)}</td>
       <td><span class="pill ${cls}">${txt(l)}</span>${l.ultimo_status ? `<small>último robô: ${esc(l.ultimo_status)}</small>` : ""}</td>
       <td class="r num">${l.salvas}</td>
-      <td class="num">${mmaa(l.primeira)} a ${mmaa(l.ultima)}</td>
+      <td class="num">${mmaa(l.primeira)} a ${mmaa(l.ultima)}${l.proxima_leitura ? `<small>última leitura ${dm(l.ultima_leitura)} · próxima prevista ${dm(l.proxima_leitura)}</small>` : ""}</td>
       <td>${falt}${env}</td>
       <td>${origem}</td></tr>`;
   }).join("");
@@ -271,6 +273,10 @@ function renderRobo() {
   $("agentePill").innerHTML = a.online
     ? `<span class="pill ok">Agente do PC online${a.maquina ? " · " + esc(a.maquina) : ""}</span>`
     : `<span class="pill bad">Agente do PC offline${a.visto_em ? " · visto " + quando(a.visto_em) : ""}</span>`;
+  const ag = ROBO.agendamento;
+  if (ag) $("agendaTxt").innerHTML = !ag.ligado ? "Busca automática desligada."
+    : ag.devidas.length ? `<b>Busca automática:</b> todo dia às ${esc(ag.horario)}, só com faturas devidas. Hoje há ${ag.devidas.length} instalação(ões) com fatura devida: ${ag.devidas.map((d) => esc(d.apelido || d.codigo) + " (" + d.faltantes.map(curto).join(", ") + ")").join("; ")}.`
+    : `<b>Busca automática:</b> todo dia às ${esc(ag.horario)}, só quando houver fatura devida. Nenhuma devida agora${ag.proxima ? ` · próxima prevista a partir de ${dm(ag.proxima.disponivel_em)} (${esc(ag.proxima.apelido || ag.proxima.codigo)})` : ""}.`;
   const ps = ROBO.pedidos;
   $("pedidos").innerHTML = ps.length ? ps.map((p) => {
     const [cls, txt] = ST_PED[p.status] || ["neutro", p.status];
