@@ -16,6 +16,7 @@ import crypto from "crypto";
 import { instalarAutenticacao } from "./src/auth.js";
 import { instalarUsinas } from "./src/usinas.js";
 import { instalarControle } from "./src/controle.js";
+import { instalarAppMovel } from "./src/appmovel.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PYTHON_BIN = process.env.PYTHON_BIN || "python3";
@@ -30,6 +31,8 @@ instalarAutenticacao(app, { publicDir: path.join(__dirname, "public") });
 instalarUsinas(app, { publicDir: path.join(__dirname, "public") });
 // módulo Controle de faturas: faltantes por instalação e pedidos avulsos ao robô (src/controle.js)
 instalarControle(app, { publicDir: path.join(__dirname, "public") });
+// App do iPhone (PWA em /app) e notificações push
+instalarAppMovel(app, { publicDir: path.join(__dirname, "public") });
 app.use(express.static(path.join(__dirname, "public")));
 
 const upload = multer({
@@ -480,6 +483,7 @@ async function processarFaturas(linhas, { titularIdForm = null, substituir = fal
 
   let titularPadraoId = null;
   let gravadas = 0, atualizadas = 0, dupBanco = 0;
+  const novas = []; // faturas inéditas (para avisar no app)
   const dupArquivo = [];
   const vistas = new Set();
   const instalacaoCache = new Map();
@@ -510,10 +514,10 @@ async function processarFaturas(linhas, { titularIdForm = null, substituir = fal
 
     if (substituir) {
       const inseriu = await upsertFaturaSubstituindo(instalacaoId, f);
-      if (inseriu) gravadas++; else atualizadas++;
+      if (inseriu) { gravadas++; novas.push({ titularId, codigo, mes: f.mesLabel || f.mesKey, apelido: f.apelido }); } else atualizadas++;
     } else {
       const inseriu = await inserirFaturaSeNova(instalacaoId, f);
-      if (inseriu) gravadas++; else dupBanco++;
+      if (inseriu) { gravadas++; novas.push({ titularId, codigo, mes: f.mesLabel || f.mesKey, apelido: f.apelido }); } else dupBanco++;
     }
   }
 
@@ -524,7 +528,22 @@ async function processarFaturas(linhas, { titularIdForm = null, substituir = fal
     duplicadas_arquivo: dupArquivo.length,
     duplicadas_banco: dupBanco,
     detalhe_duplicadas: dupArquivo.slice(0, 20),
+    novas: novas.slice(0, 50),
   };
+}
+
+// Notificação no app do iPhone quando entram faturas novas (agrupada por titular)
+function avisarFaturasNovas(novas) {
+  if (!novas?.length || !globalThis.__notificar) return;
+  const porTitular = new Map();
+  for (const n of novas) { if (!porTitular.has(n.titularId)) porTitular.set(n.titularId, []); porTitular.get(n.titularId).push(n); }
+  for (const [tid, ns] of porTitular) {
+    const lista = ns.slice(0, 4).map((n) => `${n.apelido || n.codigo} ${n.mes || ""}`.trim()).join(", ") + (ns.length > 4 ? "…" : "");
+    globalThis.__notificar("faturas", {
+      titulo: ns.length === 1 ? "Fatura nova na plataforma" : `${ns.length} faturas novas na plataforma`,
+      corpo: lista, url: "/app#faturas", titulares: [Number(tid)], tag: "faturas-" + tid,
+    }).catch(() => null);
+  }
 }
 
 app.post("/api/upload/excel", upload.single("arquivo"), wrap(async (req, res) => {
@@ -542,6 +561,7 @@ app.post("/api/upload/excel", upload.single("arquivo"), wrap(async (req, res) =>
   if (!linhas.length) return res.status(400).json({ erro: "Planilha vazia ou sem colunas reconhecidas." });
 
   const resultado = await processarFaturas(linhas, { titularIdForm, substituir });
+  avisarFaturasNovas(resultado.novas);
   res.json({ ok: true, ...resultado });
 }));
 
@@ -571,6 +591,7 @@ app.post("/api/upload/pdf", upload.array("arquivos", 50), wrap(async (req, res) 
       return res.status(400).json({ erro: "Nenhum dado pôde ser extraído dos PDFs enviados." });
     }
     const resultado = await processarFaturas(linhas, { titularIdForm, substituir });
+    avisarFaturasNovas(resultado.novas);
     res.json({ ok: true, pdfs: req.files.length, sem_dados: semDados, ...resultado });
   } finally {
     // limpeza
