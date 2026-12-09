@@ -101,6 +101,16 @@ th{font-size:11px; color:var(--muted); text-transform:uppercase}
 .filtros{display:grid; grid-template-columns:1fr 1fr; gap:8px}
 .filtros select{padding:9px; font-size:14px}
 .lst-inst .linha{padding:10px 0; border-bottom:1px solid var(--line)} .lst-inst .linha:last-child{border-bottom:0}
+.rot{font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); margin:2px 0 -6px}
+.grupo-tit{border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-top:10px; background:var(--soft)}
+.grupo-tit .cab{display:flex; justify-content:space-between; gap:8px; align-items:baseline}
+.grupo-tit .cab b{font-size:15px; color:var(--navy)}
+.grupo-tit .mini{display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:8px 0 4px}
+.grupo-tit .mini div{background:#fff; border-radius:8px; padding:6px 8px}
+.grupo-tit .mini small{display:block; font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.03em}
+.grupo-tit .mini b{font-size:13px; color:var(--ink)}
+.grupo-tit .filho{padding:8px 0 0 10px; margin-top:8px; border-top:1px dashed var(--line)}
+.seg.peq button{padding:7px 6px; font-size:12px}
 </style>
 </head>
 <body>
@@ -196,7 +206,7 @@ function renderUsinas() {
 
 /* ---------------------------------------------------------------- painéis (dashboards) */
 let PAINEL = null, FATS = null, GRAF = {};
-const PN = { aba: "geracao", usina: 0, inst: "", ano: "" };
+const PN = { aba: "geracao", titG: new Set(), usina: "todas", titC: new Set(), inst: "", ano: "", modoC: "consolidado" };
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const mesCurto = (ym) => `${MESES[Number(ym.slice(5, 7)) - 1]}/${ym.slice(2, 4)}`;
 const brlK = (v) => Math.abs(v) >= 1000 ? "R$ " + f0(v / 1000, 1) + " mil" : brl(v);
@@ -224,13 +234,13 @@ async function renderPaineis(recarregar) {
   desenharPaineis();
 }
 function grafico(id, cfg) { GRAF[id]?.destroy(); const c = $(id); if (c) GRAF[id] = new Chart(c, cfg); }
-function opcoes({ moeda = false, legenda = false, dec = 0 } = {}) {
+function opcoes({ moeda = false, legenda = false, dec = 0, empilhar = false } = {}) {
   const fmt = (v) => moeda ? brlK(v) : f0(v, dec);
   return { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
     plugins: { legend: { display: legenda, position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } },
       tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y == null ? "—" : moeda ? brl(c.parsed.y) : f0(c.parsed.y, Math.max(dec, 1))}` } } },
-    scales: { x: { ticks: { color: "#5d6a84", maxRotation: 0, autoSkip: true, maxTicksLimit: 7, font: { size: 10 } }, grid: { display: false } },
-              y: { beginAtZero: true, ticks: { color: "#5d6a84", font: { size: 10 }, maxTicksLimit: 6, callback: fmt }, grid: { color: "#e8edf8" } } } };
+    scales: { x: { stacked: empilhar, ticks: { color: "#5d6a84", maxRotation: 0, autoSkip: true, maxTicksLimit: 7, font: { size: 10 } }, grid: { display: false } },
+              y: { stacked: empilhar, beginAtZero: true, ticks: { color: "#5d6a84", font: { size: 10 }, maxTicksLimit: 6, callback: fmt }, grid: { color: "#e8edf8" } } } };
 }
 function desenharPaineis() {
   const el = $("v-paineis");
@@ -240,17 +250,52 @@ function desenharPaineis() {
   if (PN.aba === "geracao") painelGeracao($("pnC")); else painelContas($("pnC"));
 }
 
+// filtro de titulares (vários ao mesmo tempo); "Todos" limpa a seleção
+const chaveTit = (x) => String(x.titular_id ?? "");
+const nomeTit = (x) => x.titular_nome || "Sem titular vinculado";
+function listaTitulares(itens) { return [...new Map(itens.map((x) => [chaveTit(x), { id: chaveTit(x), nome: nomeTit(x) }])).values()].sort((a, b) => a.nome.localeCompare(b.nome)); }
+function chipsTitulares(tits, sel, attr) {
+  if (tits.length < 2) return "";
+  return `<div class="rot">Titulares${sel.size > 1 ? ` · ${sel.size} agrupados` : ""}</div><div class="chips-sel">
+    <button type="button" data-${attr}="*" class="${sel.size ? "" : "on"}">Todos</button>
+    ${tits.map((t) => `<button type="button" data-${attr}="${esc(t.id)}" class="${sel.has(t.id) ? "on" : ""}">${esc(t.nome)}</button>`).join("")}</div>`;
+}
+function ligarTitulares(el, attr, sel, aoMudar) {
+  el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.onclick = () => {
+    const v = b.getAttribute(`data-${attr}`);
+    if (v === "*") sel.clear(); else if (sel.has(v)) sel.delete(v); else sel.add(v);
+    aoMudar?.(); desenharPaineis();
+  });
+}
+function diasAte(hoje, n) { const out = []; for (let i = n; i >= 1; i--) { const d = new Date(hoje + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - i); out.push(d.toISOString().slice(0, 10)); } return out; }
+// soma várias usinas numa só série (geração agrupada)
+function somarUsinas(lista) {
+  if (lista.length === 1) return lista[0];
+  const d = new Map(), m = new Map();
+  lista.forEach((x) => {
+    (x.diario || []).forEach(([k, v]) => { if (v != null) d.set(k, (d.get(k) || 0) + Number(v)); });
+    (x.mensal || []).forEach(([k, v]) => { if (v != null) m.set(k, (m.get(k) || 0) + Number(v)); });
+  });
+  return { apelido: `Soma de ${lista.length} usinas`, kwp: lista.reduce((s, x) => s + (Number(x.kwp) || 0), 0),
+    instalacao: lista.map((x) => String(x.instalacao || "")).filter(Boolean).sort()[0] || "",
+    diario: [...d], mensal: [...m].sort((p, q) => p[0].localeCompare(q[0])) };
+}
+
 function painelGeracao(el) {
-  const us = PAINEL?.usinas || [];
-  if (!us.length) { el.innerHTML = `<div class="vazio">Sem dados de usinas para o seu acesso.</div>`; return; }
-  if (PN.usina >= us.length) PN.usina = 0;
-  const u = us[PN.usina], kwp = Number(u.kwp) || 0;
-  const hoje = PAINEL.hoje || new Date().toISOString().slice(0, 10);
-  const dias = []; for (let i = 30; i >= 1; i--) { const d = new Date(hoje + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - i); dias.push(d.toISOString().slice(0, 10)); }
+  const todas = PAINEL?.usinas || [];
+  if (!todas.length) { el.innerHTML = `<div class="vazio">Sem dados de usinas para o seu acesso.</div>`; return; }
+  const tits = listaTitulares(todas);
+  [...PN.titG].forEach((t) => { if (!tits.some((x) => x.id === t)) PN.titG.delete(t); });
+  const us = todas.filter((u) => !PN.titG.size || PN.titG.has(chaveTit(u)));
+  if (PN.usina !== "todas" && !us.some((u) => String(u.sid) === PN.usina)) PN.usina = "todas";
+  const sel = PN.usina === "todas" ? us : us.filter((u) => String(u.sid) === PN.usina);
+  const u = somarUsinas(sel), kwp = Number(u.kwp) || 0;
+  const hoje = PAINEL.hoje || new Date().toISOString().slice(0, 10), anoAtual = hoje.slice(0, 4);
+  const dias = diasAte(hoje, 30);
   const kwhDe = (x) => { const m = new Map(x.diario || []); return dias.map((d) => m.get(d) == null ? null : m.get(d) / 1000); };
+  const soma = (a) => a.reduce((s, v) => s + (v || 0), 0);
   const k30 = kwhDe(u), val = k30.filter((v) => v != null);
-  const tot30 = val.reduce((a, b) => a + b, 0), media = val.length ? tot30 / val.length : 0;
-  const melhor = Math.max(0, ...val);
+  const tot30 = soma(val), media = val.length ? tot30 / val.length : 0, melhor = Math.max(0, ...val);
   const inst = String(u.instalacao || "").slice(0, 7);
   const mensal = (u.mensal || []).filter(([ym]) => /^\d{4}-\d{2}$/.test(ym));
   const mm = new Map(mensal), m13 = mensal.filter(([ym]) => ym <= hoje.slice(0, 7)).slice(-13);
@@ -258,7 +303,17 @@ function painelGeracao(el) {
   const porAno = {};
   mensal.forEach(([ym, v]) => { if (!(v > 0 || ym > inst)) return; const a = ym.slice(0, 4); (porAno[a] ||= { s: 0, n: 0 }); porAno[a].s += v / 1000; porAno[a].n++; });
   const anos = Object.keys(porAno).sort().reverse();
-  el.innerHTML = `<div class="chips-sel">${us.map((x, i) => `<button type="button" data-u="${i}" class="${i === PN.usina ? "on" : ""}">${esc(x.apelido || x.nome)}</button>`).join("")}</div>
+  const geraAno = (x) => soma((x.mensal || []).filter(([ym]) => ym.startsWith(anoAtual)).map(([, v]) => v / 1000));
+  const resumo = (lista) => { const kw = soma(lista.map((x) => Number(x.kwp))), g30 = soma(lista.map((x) => soma(kwhDe(x))));
+    const nd = Math.max(1, ...lista.map((x) => kwhDe(x).filter((v) => v != null).length));
+    return { kw, g30, prod: kw ? g30 / nd / kw : null, ano: soma(lista.map(geraAno)) }; };
+  const titsVis = tits.filter((t) => !PN.titG.size || PN.titG.has(t.id));
+  const titulo = sel.length > 1 ? `${sel.length} usinas${PN.titG.size ? ` de ${PN.titG.size === 1 ? titsVis[0]?.nome : PN.titG.size + " titulares"}` : ""} somadas` : esc(u.apelido || u.nome);
+  el.innerHTML = `${chipsTitulares(tits, PN.titG, "tg")}
+    <div class="rot">Usinas</div><div class="chips-sel">
+      ${us.length > 1 ? `<button type="button" data-u="todas" class="${PN.usina === "todas" ? "on" : ""}">Todas (${us.length})</button>` : ""}
+      ${us.map((x) => `<button type="button" data-u="${x.sid}" class="${PN.usina === String(x.sid) || (us.length === 1) ? "on" : ""}">${esc(x.apelido || x.nome)}</button>`).join("")}</div>
+    <p class="sub"><b>${titulo}</b> · ${f0(kwp, 1)} kWp</p>
     <div class="kpis k2">
       <div class="kpi"><b class="num">${f0(tot30)}</b><span>kWh em 30 dias</span></div>
       <div class="kpi"><b class="num">${f0(media, 1)}</b><span>kWh/dia em média</span></div>
@@ -270,8 +325,17 @@ function painelGeracao(el) {
       <table style="margin-top:6px"><thead><tr><th>Ano</th><th>Geração</th><th>kWh/kWp</th></tr></thead><tbody>
       ${anos.map((a) => `<tr><td>${a}${porAno[a].n < 12 ? ` <span class="sub">(${porAno[a].n} m)</span>` : ""}</td><td class="num">${f0(porAno[a].s)} kWh</td><td class="num">${kwp ? f0(porAno[a].s / kwp) : "—"}</td></tr>`).join("") || `<tr><td colspan="3">Sem dados.</td></tr>`}
       </tbody></table></div>
-    ${us.length > 1 ? `<div class="card"><h3>Comparativo entre usinas</h3><p class="sub">kWh gerado por kWp instalado · últimos 30 dias</p><div class="gbox"><canvas id="gCmp"></canvas></div></div>` : ""}`;
-  el.querySelectorAll("[data-u]").forEach((b) => b.onclick = () => { PN.usina = Number(b.dataset.u); desenharPaineis(); });
+    ${us.length > 1 ? `<div class="card"><h3>Comparativo entre usinas</h3><p class="sub">kWh gerado por kWp instalado · últimos 30 dias</p><div class="gbox"><canvas id="gCmp"></canvas></div></div>` : ""}
+    <div class="card"><h3>Resumo por titular</h3><p class="sub">Últimos 30 dias e geração em ${anoAtual}</p>
+      ${titsVis.map((t) => { const ls = todas.filter((x) => chaveTit(x) === t.id), r = resumo(ls);
+        return `<div class="grupo-tit"><div class="cab"><b>${esc(t.nome)}</b><span class="sub">${ls.length} usina(s) · ${f0(r.kw, 1)} kWp</span></div>
+          <div class="mini"><div><small>30 dias</small><b class="num">${f0(r.g30)} kWh</b></div><div><small>kWh/kWp/dia</small><b class="num">${r.prod == null ? "—" : f0(r.prod, 2)}</b></div><div><small>${anoAtual}</small><b class="num">${f0(r.ano)} kWh</b></div></div>
+          ${ls.length > 1 ? ls.map((x) => { const q = resumo([x]); return `<div class="filho"><div class="lin"><span>${esc(x.apelido || x.nome)}</span><b class="num">${f0(q.g30)} kWh</b></div><p class="sub">${f0(q.kw, 1)} kWp · ${q.prod == null ? "—" : f0(q.prod, 2)} kWh/kWp/dia · ${f0(q.ano)} kWh em ${anoAtual}</p></div>`; }).join("") : `<p class="sub">${esc(ls[0].apelido || ls[0].nome)}</p>`}</div>`; }).join("")}
+      ${titsVis.length > 1 ? (() => { const r = resumo(us); return `<div class="grupo-tit" style="background:#fff"><div class="cab"><b>Total dos titulares selecionados</b><span class="sub">${us.length} usina(s) · ${f0(r.kw, 1)} kWp</span></div>
+          <div class="mini"><div><small>30 dias</small><b class="num">${f0(r.g30)} kWh</b></div><div><small>kWh/kWp/dia</small><b class="num">${r.prod == null ? "—" : f0(r.prod, 2)}</b></div><div><small>${anoAtual}</small><b class="num">${f0(r.ano)} kWh</b></div></div></div>`; })() : ""}
+    </div>`;
+  ligarTitulares(el, "tg", PN.titG, () => { PN.usina = "todas"; });
+  el.querySelectorAll("[data-u]").forEach((b) => b.onclick = () => { PN.usina = b.dataset.u; desenharPaineis(); });
   const labDias = dias.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`);
   grafico("gDia", { type: "bar", data: { labels: labDias, datasets: [{ label: "Geração (kWh)", data: k30, backgroundColor: "#c79a3a", borderRadius: 3 }] }, options: opcoes({ dec: 1 }) });
   grafico("gMes", { type: "bar", data: { labels: m13.map(([ym]) => mesCurto(ym)), datasets: [
@@ -287,40 +351,69 @@ function painelContas(el) {
   const todas = (FATS || []).filter((f) => /^\d{4}-\d{2}$/.test(f.mes_key || ""));
   if (!todas.length) { el.innerHTML = `<div class="vazio">Nenhuma fatura disponível para o seu acesso.</div>`; return; }
   const nomeInst = (f) => f.instalacao_apelido || f.instalacao_codigo || "—";
-  const insts = [...new Map(todas.map((f) => [String(f.instalacao_id), f])).values()].sort((a, b) => nomeInst(a).localeCompare(nomeInst(b)));
-  const anos = [...new Set(todas.map((f) => f.mes_key.slice(0, 4)))].sort().reverse();
+  const tits = listaTitulares(todas);
+  [...PN.titC].forEach((t) => { if (!tits.some((x) => x.id === t)) PN.titC.delete(t); });
+  const doTit = todas.filter((f) => !PN.titC.size || PN.titC.has(chaveTit(f)));
+  const insts = [...new Map(doTit.map((f) => [String(f.instalacao_id), f])).values()].sort((a, b) => nomeTit(a).localeCompare(nomeTit(b)) || nomeInst(a).localeCompare(nomeInst(b)));
+  const anos = [...new Set(doTit.map((f) => f.mes_key.slice(0, 4)))].sort().reverse();
   if (PN.inst && !insts.some((f) => String(f.instalacao_id) === PN.inst)) PN.inst = "";
   if (PN.ano && !anos.includes(PN.ano)) PN.ano = "";
-  const fs = todas.filter((f) => (!PN.inst || String(f.instalacao_id) === PN.inst) && (!PN.ano || f.mes_key.startsWith(PN.ano)));
-  const consumo = fs.reduce((s, f) => s + n(f.consumo), 0), total = fs.reduce((s, f) => s + n(f.total), 0);
-  const ult = new Map(); fs.forEach((f) => { const p = ult.get(f.instalacao_id); if (!p || f.mes_key >= p.mes_key) ult.set(f.instalacao_id, f); });
-  const saldo = [...ult.values()].reduce((s, f) => s + n(f.saldo), 0);
-  const pm = new Map();
-  fs.forEach((f) => { const a = pm.get(f.mes_key) || { consumo: 0, total: 0, inj: 0, saldo: 0 }; a.consumo += n(f.consumo); a.total += n(f.total); a.inj += n(f.inj); a.saldo += n(f.saldo); pm.set(f.mes_key, a); });
-  let meses = [...pm.keys()].sort(); if (!PN.ano) meses = meses.slice(-24);
-  const M = meses.map((k) => pm.get(k)), lab = meses.map(mesCurto);
-  const cons = new Map();
-  fs.forEach((f) => { const k = String(f.instalacao_id); const a = cons.get(k) || { nome: nomeInst(f), cod: f.instalacao_codigo, tit: f.titular_nome, qtd: 0, consumo: 0, total: 0, inj: 0 }; a.qtd++; a.consumo += n(f.consumo); a.total += n(f.total); a.inj += n(f.inj); cons.set(k, a); });
-  el.innerHTML = `<div class="filtros">
-      <select id="fInst"><option value="">Todas as instalações</option>${insts.map((f) => `<option value="${f.instalacao_id}" ${String(f.instalacao_id) === PN.inst ? "selected" : ""}>${esc(nomeInst(f))}</option>`).join("")}</select>
+  const fs = doTit.filter((f) => (!PN.inst || String(f.instalacao_id) === PN.inst) && (!PN.ano || f.mes_key.startsWith(PN.ano)));
+  // resumo de um conjunto de faturas (saldo final = último saldo de cada instalação)
+  const resumo = (lista) => { const ult = new Map(); lista.forEach((f) => { const p = ult.get(f.instalacao_id); if (!p || f.mes_key >= p.mes_key) ult.set(f.instalacao_id, f); });
+    const consumo = lista.reduce((s, f) => s + n(f.consumo), 0), total = lista.reduce((s, f) => s + n(f.total), 0);
+    return { qtd: lista.length, consumo, total, custo: consumo > 0 ? total / consumo : null, inj: lista.reduce((s, f) => s + n(f.inj), 0), saldo: [...ult.values()].reduce((s, f) => s + n(f.saldo), 0) }; };
+  const R = resumo(fs);
+  let meses = [...new Set(fs.map((f) => f.mes_key))].sort(); if (!PN.ano) meses = meses.slice(-24);
+  const lab = meses.map(mesCurto);
+  const porMes = (lista) => { const pm = new Map(); lista.forEach((f) => { const a = pm.get(f.mes_key) || { consumo: 0, total: 0, inj: 0, saldo: 0 }; a.consumo += n(f.consumo); a.total += n(f.total); a.inj += n(f.inj); a.saldo += n(f.saldo); pm.set(f.mes_key, a); });
+    return meses.map((k) => pm.get(k) || null); };
+  const titsFs = listaTitulares(fs);
+  const porTitular = PN.modoC === "titular" && titsFs.length > 1;
+  el.innerHTML = `${chipsTitulares(tits, PN.titC, "tc")}
+    <div class="filtros">
+      <select id="fInst"><option value="">${PN.titC.size ? "Todas as instalações dos titulares" : "Todas as instalações"}</option>${insts.map((f) => `<option value="${f.instalacao_id}" ${String(f.instalacao_id) === PN.inst ? "selected" : ""}>${esc(nomeInst(f))}${tits.length > 1 && PN.titC.size !== 1 ? " · " + esc(nomeTit(f)) : ""}</option>`).join("")}</select>
       <select id="fAno"><option value="">Últimos 24 meses</option>${anos.map((a) => `<option ${a === PN.ano ? "selected" : ""}>${a}</option>`).join("")}</select></div>
     <div class="kpis k2">
-      <div class="kpi"><b class="num">${brlK(total)}</b><span>total pago</span><small>${fs.length} fatura(s)</small></div>
-      <div class="kpi"><b class="num">${f0(consumo)}</b><span>kWh consumidos</span></div>
-      <div class="kpi"><b class="num">${consumo > 0 ? brl(total / consumo) : "—"}</b><span>custo médio por kWh</span></div>
-      <div class="kpi"><b class="num">${f0(saldo)}</b><span>kWh de saldo final</span><small>créditos acumulados</small></div></div>
-    <div class="card"><h3>Total pago</h3><p class="sub">R$ por mês de referência</p><div class="gbox"><canvas id="gTot"></canvas></div></div>
-    <div class="card"><h3>Consumo faturado</h3><p class="sub">kWh por mês</p><div class="gbox"><canvas id="gCons"></canvas></div></div>
+      <div class="kpi"><b class="num">${brlK(R.total)}</b><span>total pago</span><small>${R.qtd} fatura(s)</small></div>
+      <div class="kpi"><b class="num">${f0(R.consumo)}</b><span>kWh consumidos</span></div>
+      <div class="kpi"><b class="num">${R.custo == null ? "—" : brl(R.custo)}</b><span>custo médio por kWh</span></div>
+      <div class="kpi"><b class="num">${f0(R.saldo)}</b><span>kWh de saldo final</span><small>créditos acumulados</small></div></div>
+    ${titsFs.length > 1 ? `<div class="seg peq"><button type="button" data-modo="consolidado" class="${porTitular ? "" : "on"}">Gráficos consolidados</button><button type="button" data-modo="titular" class="${porTitular ? "on" : ""}">Gráficos por titular</button></div>` : ""}
+    <div class="card"><h3>Total pago</h3><p class="sub">R$ por mês de referência${porTitular ? " · empilhado por titular" : ""}</p><div class="gbox"><canvas id="gTot"></canvas></div></div>
+    <div class="card"><h3>Consumo faturado</h3><p class="sub">kWh por mês${porTitular ? " · empilhado por titular" : ""}</p><div class="gbox"><canvas id="gCons"></canvas></div></div>
     <div class="card"><h3>Custo por kWh</h3><p class="sub">total pago ÷ consumo</p><div class="gbox"><canvas id="gCusto"></canvas></div></div>
-    <div class="card"><h3>Saldo × energia injetada</h3><p class="sub">kWh por mês</p><div class="gbox"><canvas id="gSaldo"></canvas></div></div>
-    ${PN.inst ? "" : `<div class="card"><h3>Por instalação</h3><div class="lst-inst">${[...cons.values()].sort((a, b) => b.total - a.total).map((c) => `<div class="linha">
-        <div class="lin"><b>${esc(c.nome)}</b><b class="num">${brl(c.total)}</b></div>
-        <p class="sub">${esc(c.cod || "")} · ${c.qtd} fatura(s) · ${f0(c.consumo)} kWh · ${c.consumo > 0 ? brl(c.total / c.consumo) + "/kWh" : "—"} · injetada ${f0(c.inj)} kWh</p></div>`).join("")}</div></div>`}`;
+    <div class="card"><h3>${porTitular ? "Saldo de créditos por titular" : "Saldo × energia injetada"}</h3><p class="sub">kWh por mês</p><div class="gbox"><canvas id="gSaldo"></canvas></div></div>
+    <div class="card"><h3>Resumo por titular e instalação</h3><p class="sub">${PN.ano ? "Ano " + PN.ano : "Todo o período"}${PN.inst ? " · instalação selecionada" : ""}</p>
+      ${titsFs.map((t) => { const ft = fs.filter((f) => chaveTit(f) === t.id), r = resumo(ft);
+        const ins = [...new Map(ft.map((f) => [String(f.instalacao_id), f])).values()].sort((a, b) => nomeInst(a).localeCompare(nomeInst(b)));
+        return `<div class="grupo-tit"><div class="cab"><b>${esc(t.nome)}</b><b class="num">${brl(r.total)}</b></div>
+          <div class="mini"><div><small>Consumo</small><b class="num">${f0(r.consumo)} kWh</b></div><div><small>R$/kWh</small><b class="num">${r.custo == null ? "—" : brl(r.custo)}</b></div><div><small>Saldo final</small><b class="num">${f0(r.saldo)} kWh</b></div></div>
+          <p class="sub">${ins.length} instalação(ões) · ${r.qtd} fatura(s) · injetada ${f0(r.inj)} kWh</p>
+          ${ins.map((i) => { const q = resumo(ft.filter((f) => String(f.instalacao_id) === String(i.instalacao_id)));
+            return `<div class="filho"><div class="lin"><span>${esc(nomeInst(i))}</span><b class="num">${brl(q.total)}</b></div>
+              <p class="sub">${esc(i.instalacao_codigo || "")} · ${q.qtd} fatura(s) · ${f0(q.consumo)} kWh · ${q.custo == null ? "—" : brl(q.custo) + "/kWh"} · saldo ${f0(q.saldo)} kWh</p></div>`; }).join("")}</div>`; }).join("")}
+      ${titsFs.length > 1 ? `<div class="grupo-tit" style="background:#fff"><div class="cab"><b>Total geral</b><b class="num">${brl(R.total)}</b></div><p class="sub">${titsFs.length} titulares · ${R.qtd} fatura(s) · ${f0(R.consumo)} kWh · ${R.custo == null ? "—" : brl(R.custo) + "/kWh"} · saldo ${f0(R.saldo)} kWh</p></div>` : ""}
+    </div>`;
+  ligarTitulares(el, "tc", PN.titC, () => { PN.inst = ""; });
+  el.querySelectorAll("[data-modo]").forEach((b) => b.onclick = () => { PN.modoC = b.dataset.modo; desenharPaineis(); });
   $("fInst").onchange = (e) => { PN.inst = e.target.value; desenharPaineis(); };
   $("fAno").onchange = (e) => { PN.ano = e.target.value; desenharPaineis(); };
+  const optCusto = () => { const o = opcoes({ moeda: true, legenda: porTitular }); o.scales.y.ticks.callback = (v) => brl(v); o.scales.y.beginAtZero = false; return o; };
+  if (porTitular) {
+    const series = titsFs.map((t, i) => ({ t, cor: CORES[i % CORES.length], M: porMes(fs.filter((f) => chaveTit(f) === t.id)) }));
+    const ds = (campo, tipo) => series.map(({ t, cor, M }) => ({ label: t.nome, data: M.map((m) => m ? (campo === "custo" ? (m.consumo > 0 ? m.total / m.consumo : null) : m[campo]) : null),
+      backgroundColor: cor, borderColor: cor, ...(tipo === "linha" ? { tension: .3, pointRadius: 2, spanGaps: true, fill: false } : { borderRadius: 2 }) }));
+    grafico("gTot", { type: "bar", data: { labels: lab, datasets: ds("total") }, options: opcoes({ moeda: true, legenda: true, empilhar: true }) });
+    grafico("gCons", { type: "bar", data: { labels: lab, datasets: ds("consumo") }, options: opcoes({ legenda: true, empilhar: true }) });
+    grafico("gCusto", { type: "line", data: { labels: lab, datasets: ds("custo", "linha") }, options: optCusto() });
+    grafico("gSaldo", { type: "line", data: { labels: lab, datasets: ds("saldo", "linha") }, options: opcoes({ legenda: true }) });
+    return;
+  }
+  const M = porMes(fs).map((m) => m || { consumo: 0, total: 0, inj: 0, saldo: 0 });
   grafico("gTot", { type: "bar", data: { labels: lab, datasets: [{ label: "Total pago", data: M.map((m) => m.total), backgroundColor: "#1a2456", borderRadius: 3 }] }, options: opcoes({ moeda: true }) });
   grafico("gCons", { type: "line", data: { labels: lab, datasets: [{ label: "Consumo (kWh)", data: M.map((m) => m.consumo), borderColor: "#3146a3", backgroundColor: "rgba(49,70,163,.12)", fill: true, tension: .3, pointRadius: 2 }] }, options: opcoes() });
-  grafico("gCusto", { type: "line", data: { labels: lab, datasets: [{ label: "Custo por kWh", data: M.map((m) => m.consumo > 0 ? m.total / m.consumo : null), borderColor: "#c79a3a", backgroundColor: "rgba(199,154,58,.14)", fill: true, tension: .3, pointRadius: 2, spanGaps: true }] }, options: { ...opcoes({ moeda: true }), scales: { ...opcoes().scales, y: { ...opcoes().scales.y, ticks: { ...opcoes().scales.y.ticks, callback: (v) => brl(v) } } } } });
+  grafico("gCusto", { type: "line", data: { labels: lab, datasets: [{ label: "Custo por kWh", data: M.map((m) => m.consumo > 0 ? m.total / m.consumo : null), borderColor: "#c79a3a", backgroundColor: "rgba(199,154,58,.14)", fill: true, tension: .3, pointRadius: 2, spanGaps: true }] }, options: optCusto() });
   grafico("gSaldo", { type: "bar", data: { labels: lab, datasets: [
     { label: "Saldo (kWh)", data: M.map((m) => m.saldo), backgroundColor: "#5468c7", borderRadius: 3 },
     { label: "Injetada (kWh)", data: M.map((m) => m.inj), backgroundColor: "#12805c", borderRadius: 3 }] }, options: opcoes({ legenda: true }) });
