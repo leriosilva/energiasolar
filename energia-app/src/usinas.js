@@ -629,6 +629,18 @@ export async function executar({ tipo = "manual", enviar = true, cliente, contas
       if (res.falhas.length) status = res.contas ? "parcial" : "erro";
       rel = montarRelatorio(await carregarUsinas(), { hoje });
       log(`relatório: ${rel.usinas.map((u) => `${u.apelido} ${u.regularidade.nivel}`).join(" | ")}`);
+      // aviso no app do iPhone (só no relatório diário) quando alguma usina não está operando normalmente
+      if (enviar && globalThis.__notificar) {
+        const fora = rel.usinas.filter((u) => u.status?.operacao && u.status.operacao !== "Operando normalmente");
+        const anom = fora.filter((u) => u.status.operacao === "Anomalia");
+        if (fora.length) {
+          globalThis.__notificar("usinas", {
+            titulo: anom.length ? `Anomalia em ${anom.length} usina(s)` : `Atenção em ${fora.length} usina(s)`,
+            corpo: fora.map((u) => `${u.apelido}: ${u.status.acoes?.[0]?.alerta || u.status.operacao}`).join(" · ").slice(0, 300),
+            url: "/app#usinas", titulares: null, tag: "usinas-" + hoje,
+          }).catch(() => null);
+        }
+      }
     } catch (e) { status = "erro"; log("FALHA: " + e.message); }
     if (enviar) {
       try {

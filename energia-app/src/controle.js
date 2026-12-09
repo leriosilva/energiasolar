@@ -406,10 +406,22 @@ export function instalarControle(app, { publicDir }) {
     res.json({ ok: true, mensagem: "Pedido de abortar enviado: o agente do PC encerra o robô em até 30 segundos." });
   }));
 
+  const avisosVerif = new Map(); // pedido -> linhas de "palavra de verificação" já avisadas no app
   app.post("/api/robo/pedidos/:id/progresso", soAdmin, wrap(async (req, res) => {
     const { rows } = await query(`UPDATE robo_pedidos SET atualizado_em=now(), log=$2 WHERE id=$1 AND status='em_execucao'
                                    RETURNING abortar`, [req.params.id, String(req.body?.log || "").slice(-20000)]);
     await heartbeat({ ...req.body, executando: Number(req.params.id) });
+    // a Enel pediu a palavra de verificação: avisa no iPhone para alguém digitar no WhatsApp do PC
+    const pedidas = String(req.body?.log || "").split("\n").filter((l) => /aguardando você digitar a palavra/i.test(l));
+    if (!avisosVerif.has(req.params.id)) avisosVerif.set(req.params.id, new Set());
+    const vistos = avisosVerif.get(req.params.id);
+    const novas = pedidas.filter((l) => !vistos.has(l));
+    novas.forEach((l) => vistos.add(l));
+    if (novas.length && globalThis.__notificar) {
+      globalThis.__notificar("robo", { titulo: "Robô: digite a palavra de verificação",
+        corpo: "A Enel pediu a palavra na conversa do WhatsApp do PC. O robô espera até 10 minutos.",
+        url: "/app#robo", tag: "robo-verif-" + req.params.id }).catch(() => null);
+    }
     res.json({ ok: true, abortar: !!rows[0]?.abortar });
   }));
 
@@ -420,6 +432,16 @@ export function instalarControle(app, { publicDir }) {
       [req.params.id, st, req.body?.resultado ? JSON.stringify(req.body.resultado) : null,
        req.body?.log ? String(req.body.log).slice(-20000) : null]);
     await heartbeat({ ...req.body, executando: null });
+    avisosVerif.delete(req.params.id);
+    // resumo da execução no app do iPhone (sem aviso quando terminou sem nada novo)
+    const r = req.body?.resultado || {};
+    const arqs = (r.arquivos || r.baixadas || r.faturas || []).map((x) => typeof x === "string" ? x : (x.arquivo || x.mes || ""));
+    if (globalThis.__notificar && (arqs.length || st !== "concluido")) {
+      globalThis.__notificar("robo", {
+        titulo: st === "concluido" ? `Robô: ${arqs.length} fatura(s) baixada(s)` : st === "abortado" ? "Robô: execução abortada" : "Robô: a busca terminou com erro",
+        corpo: st === "concluido" ? arqs.slice(0, 5).join(", ") : String(r.erro || "Veja o registro na aba Robô.").slice(0, 200),
+        url: "/app#robo", tag: "robo-fim-" + req.params.id }).catch(() => null);
+    }
     res.json({ ok: true });
   }));
 

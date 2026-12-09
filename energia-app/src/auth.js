@@ -18,7 +18,10 @@ import { query } from "./db.js";
 const COOKIE = "ls_sessao";
 const ABERTAS = new Set(["/login", "/login.html", "/api/login", "/api/logout", "/api/health",
   "/auth-guard.js", "/favicon.ico", "/styles.css",
-  "/logo.svg", "/logo-simbolo.svg"]);
+  "/logo.svg", "/logo-simbolo.svg",
+  // app do iPhone (PWA): arquivos públicos que o iOS busca sem cookie
+  "/manifest.webmanifest", "/sw.js", "/icone-192.png", "/icone-512.png",
+  "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"]);
 // GETs que trazem dados: para usuários comuns a resposta é filtrada pelos titulares liberados
 const FILTRADAS = {
   "/api/titulares": (row, ok) => ok.has(Number(row.id)),
@@ -152,7 +155,8 @@ export function instalarAutenticacao(app, { publicDir }) {
       return res.status(401).json({ erro: "Usuário ou senha inválidos." });
     }
     tentativas.delete(ip);
-    const horas = Number(process.env.SESSION_HOURS) || 12;
+    // "Manter conectado neste aparelho" (app do iPhone): sessão de 30 dias
+    const horas = req.body?.lembrar ? 24 * 30 : (Number(process.env.SESSION_HOURS) || 12);
     res.setHeader("Set-Cookie", cookie(req, assinar({ ...sessao, exp: Date.now() + horas * 3600e3 }), horas * 3600));
     res.json({ ok: true });
   }));
@@ -163,7 +167,7 @@ export function instalarAutenticacao(app, { publicDir }) {
   });
 
   app.get(["/login", "/login.html"], wrap(async (req, res) => {
-    if (await identificar(req)) return res.redirect("/");
+    if (await identificar(req)) return res.redirect(req.query.volta === "/app" ? "/app" : "/");
     res.sendFile(path.join(publicDir, "login.html"));
   }));
 
@@ -173,7 +177,7 @@ export function instalarAutenticacao(app, { publicDir }) {
     const quem = await identificar(req);
     if (!quem) {
       if (req.path.startsWith("/api/")) return res.status(401).json({ erro: "Não autenticado." });
-      return res.redirect("/login");
+      return res.redirect(req.path === "/app" || req.path === "/app.html" ? "/login?volta=/app" : "/login");
     }
     req.usuario = quem;
     if (quem.admin) return next();
@@ -182,7 +186,7 @@ export function instalarAutenticacao(app, { publicDir }) {
     if (req.path.startsWith("/admin") || req.path.startsWith("/api/admin")) {
       return res.status(403).json({ erro: "Acesso restrito ao administrador." });
     }
-    if (req.method !== "GET" && req.path.startsWith("/api/") && req.path !== "/api/me") {
+    if (req.method !== "GET" && req.path.startsWith("/api/") && req.path !== "/api/me" && !req.path.startsWith("/api/push/")) {
       return res.status(403).json({ erro: "Seu acesso é somente para consulta." });
     }
     const filtro = FILTRADAS[req.path];
