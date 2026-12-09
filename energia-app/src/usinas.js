@@ -349,8 +349,12 @@ export function montarRelatorio(usinas, { hoje = hojeBR(), agora = new Date() } 
     const micros = u.micros || [];
     const micOff = micros.filter((m) => m.conectado === false).length, micAlarme = micros.filter((m) => m.alarme).length;
     const ultima = u.real_em ? new Date(u.real_em) : null;
-    const horasSem = ultima ? (agora - ultima) / 3600e3 : Infinity;
-    const hBR = Number(horaBR(agora).slice(0, 2));
+    // a comunicação é medida no momento da última coleta da plataforma (e não "agora"): se a plataforma
+    // ainda não buscou dados novos no S-Miles, isso não pode virar alerta de usina sem comunicação
+    const coletado = u.atualizado_em ? new Date(u.atualizado_em) : agora;
+    const refCom = coletado < agora ? coletado : agora;
+    const horasSem = ultima ? (refCom - ultima) / 3600e3 : Infinity;
+    const hBR = Number(horaBR(refCom).slice(0, 2));
     const diurno = hBR >= 8 && hBR < 18; // à noite os microinversores desligam (sem sol) e o S-Miles os mostra desconectados
     // de dia: mais de 3 h sem dado; de manhã cedo/à noite: nenhum dado desde a tarde do dia anterior
     const semComunicacao = diurno ? horasSem > 3 : horasSem > 16;
@@ -410,6 +414,7 @@ export function montarRelatorio(usinas, { hoje = hojeBR(), agora = new Date() } 
       mes_kwh: Number(tr.month_eq || 0) / 1000, total_mwh: Number(tr.total_eq || 0) / 1e6,
       micros: { total: micros.length, online: micros.length - micOff, alarme: micAlarme },
       ultima_comunicacao: ultima ? ultima.toISOString() : null,
+      coletado_em: u.atualizado_em ? new Date(u.atualizado_em).toISOString() : null,
       regularidade: { nivel, motivos },
       status: { operacao, acoes, ontem_kwh: ontem.kwh, ontem_pct: ontem.pct, ontem_status: ontem.status, ontem_dia: ontem.dia,
                 diurno, horas_sem_dado: Number.isFinite(horasSem) ? horasSem : null, micros_off: snOff, micros_alarme: snAlarme },
@@ -681,6 +686,27 @@ export function iniciarAgendador() {
   };
   setInterval(tick, 60 * 1000).unref?.();
   setTimeout(tick, 15 * 1000);
+
+  // coleta leve ao longo do dia (sem e-mail), para o app e o painel mostrarem dados atuais.
+  // USINAS_COLETA_MIN = intervalo em minutos (padrão 60; 0 desliga). Só entre 06h e 20h de Brasília.
+  const intervaloMin = Number(process.env.USINAS_COLETA_MIN ?? 60);
+  if (intervaloMin > 0) {
+    console.log(`[usinas] coleta automática a cada ${intervaloMin} min (06h-20h)`);
+    const coleta = async () => {
+      try {
+        const h = horaBR();
+        if (rodando || !lerContas().length || h < "06:00" || h >= "20:00") return;
+        await garantirTabelas();
+        const { rows } = await query("SELECT max(inicio) AS ult FROM usina_execucoes");
+        if (rows[0]?.ult && Date.now() - new Date(rows[0].ult).getTime() < (intervaloMin - 2) * 60e3) return;
+        const lock = await query("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_ID]);
+        if (!lock.rows[0].ok) return;
+        try { await executar({ tipo: "coleta", enviar: false }); }
+        finally { await query("SELECT pg_advisory_unlock($1)", [LOCK_ID]); }
+      } catch (e) { console.error("[usinas] coleta automática:", e.message); }
+    };
+    setInterval(coleta, 5 * 60 * 1000).unref?.();
+  }
 }
 
 /* ------------------------------------------------------------------ rotas */
