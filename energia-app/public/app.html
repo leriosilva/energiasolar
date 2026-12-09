@@ -162,7 +162,7 @@ function renderUsinas() {
     : ["ok-f", "Todas as usinas operando normalmente", "Geração de ontem dentro do esperado e comunicação ativa."];
   $("b-usinas").hidden = !nA; $("b-usinas").textContent = nA;
   el.innerHTML = `<div class="faixa ${cls}"><div class="t">Status de funcionamento</div><div class="v">${txt}</div><div class="s">${sub}</div></div>
-    <p class="sub">Fonte: S-Miles (Hoymiles) · relatório de ${quando(REL.gerado_em)}</p>` +
+    <p class="sub">Fonte: S-Miles (Hoymiles) · dados coletados em ${quando(us.map((u) => u.coletado_em).filter(Boolean).sort().pop() || REL.gerado_em)}</p>` +
     us.map((u) => {
       const st = u.status || { operacao: "—", acoes: [] };
       return `<div class="card">
@@ -170,7 +170,7 @@ function renderUsinas() {
         <p class="sub">${f0(u.kwp)} kWp · última comunicação ${quando(u.ultima_comunicacao)}</p>
         <div class="grade">
           <div><small>Ontem</small><b class="num">${Number.isFinite(st.ontem_kwh) ? f0(st.ontem_kwh, 1) : "—"} kWh</b><br><span class="sub">${pct(st.ontem_pct)} do esperado</span></div>
-          <div><small>Hoje até agora</small><b class="num">${f0(u.hoje_kwh, 1)} kWh</b><br><span class="sub">${f0(u.potencia_kw, 2)} kW na leitura</span></div>
+          <div><small>Hoje${u.coletado_em ? " até " + quando(u.coletado_em).slice(-5) : ""}</small><b class="num">${f0(u.hoje_kwh, 1)} kWh</b><br><span class="sub">${f0(u.potencia_kw, 2)} kW na leitura</span></div>
           <div><small>7 dias</small><b class="num">${f0(u.total7)} kWh</b><br><span class="sub">${pct(u.indice7)} do esperado</span></div>
           <div><small>Microinversores</small><b class="num">${u.micros.online}/${u.micros.total}</b><br><span class="sub">${u.micros.alarme ? u.micros.alarme + " com alarme" : st.diurno ? "online" : "fora do horário de sol"}</span></div>
         </div>
@@ -342,7 +342,24 @@ async function carregar() {
   renderUsinas(); renderFaturas();
   if (EU?.admin) carregarRobo();
 }
-$("btAtualizar").onclick = async () => { $("btAtualizar").disabled = true; try { await carregar(); if (vista() === "ajustes") renderAjustes(); } finally { $("btAtualizar").disabled = false; } };
+// Atualizar: o administrador pede uma coleta nova no S-Miles (sem e-mail) e espera terminar; os demais só recarregam
+async function coletarAgora() {
+  const r = await fetch("/api/usinas/executar", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enviar: false }) });
+  if (r.status !== 202 && r.status !== 409) return;
+  const ate = Date.now() + 120e3;
+  while (Date.now() < ate) {
+    await new Promise((ok) => setTimeout(ok, 4000));
+    const p = await api("/api/usinas/painel").catch(() => null);
+    if (!p || !p.em_execucao) return;
+  }
+}
+$("btAtualizar").onclick = async () => {
+  const b = $("btAtualizar"); b.disabled = true;
+  try {
+    if (EU?.admin && vista() === "usinas") { b.textContent = "Buscando…"; await coletarAgora().catch(() => null); }
+    await carregar(); if (vista() === "ajustes") renderAjustes();
+  } finally { b.disabled = false; b.textContent = "Atualizar"; }
+};
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && EU) carregar().catch(() => null); });
 
 (async () => {
