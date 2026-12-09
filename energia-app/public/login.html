@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Entrar · Plataforma de Faturas · Lério &amp; Silva</title>
 <link rel="icon" type="image/svg+xml" href="/logo-simbolo.svg" />
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Energia L&amp;S">
+<meta name="theme-color" content="#1a2456">
 <style>
   :root { color-scheme: light; --azul:#1b2b44; --dourado:#b8924a; --borda:#d6dde7; --fundo:#f4f6f9; }
   * { box-sizing: border-box; }
@@ -25,6 +30,8 @@
   button { width:100%; margin-top:22px; padding:12px; border:0; border-radius:8px; background:var(--azul);
            color:#fff; font-size:15px; font-weight:700; cursor:pointer; }
   button:disabled { opacity:.6; cursor:wait; }
+  .lembrar { display:flex; align-items:center; gap:8px; font-weight:500; margin-top:14px; }
+  .lembrar input { width:18px; height:18px; }
   .erro { color:#b42318; font-size:13px; margin-top:14px; min-height:18px; }
   .rodape { margin-top:18px; font-size:12px; color:#8a97a8; text-align:center; }
   .rodape span { color:var(--dourado); }
@@ -38,6 +45,7 @@
     <input id="usuario" name="username" autocomplete="username" required autofocus>
     <label for="senha">Senha</label>
     <input id="senha" name="password" type="password" autocomplete="current-password" required>
+    <label class="lembrar"><input type="checkbox" id="lembrar"> Manter conectado neste aparelho</label>
     <button id="b" type="submit">Entrar</button>
     <div class="erro" id="erro" role="alert"></div>
     <div class="rodape">Contabilidade estratégica <span>•</span> Gestão de faturas</div>
@@ -49,8 +57,9 @@ document.getElementById("f").addEventListener("submit", async (e) => {
   b.disabled = true; erro.textContent = "";
   try {
     const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ usuario: document.getElementById("usuario").value, senha: document.getElementById("senha").value }) });
-    if (r.ok) { window.location.href = "/"; return; }
+      body: JSON.stringify({ usuario: document.getElementById("usuario").value, senha: document.getElementById("senha").value,
+        lembrar: document.getElementById("lembrar").checked }) });
+    if (r.ok) { window.location.href = new URLSearchParams(location.search).get("volta") === "/app" ? "/app" : "/"; return; }
     erro.textContent = (await r.json().catch(() => ({}))).erro || "Não foi possível entrar.";
   } catch { erro.textContent = "Falha de conexão."; }
   b.disabled = false;

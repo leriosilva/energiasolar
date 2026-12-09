@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Energia L&amp;S</title>
+<meta name="theme-color" content="#1a2456">
+<meta name="color-scheme" content="light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Energia L&amp;S">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icone-192.png">
+<style>
+/* App móvel da plataforma: tema claro fixo, barra de abas inferior, cartões grandes para toque. */
+:root{
+  --navy:#1a2456; --blue:#3146a3; --gold:#c79a3a;
+  --ink:#172033; --muted:#5d6a84; --line:#dde4f5; --bg:#eef1f9; --card:#fff; --soft:#f6f8fd;
+  --ok:#12805c; --ok-bg:#e3f4ec; --warn:#b76a00; --warn-bg:#fdf1de; --bad:#b42318; --bad-bg:#fde8e6; --info:#2f5fb3; --info-bg:#e6eefb;
+  --st:env(safe-area-inset-top,0px); --sb:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif; -webkit-text-size-adjust:100%}
+.num{font-variant-numeric:tabular-nums}
+header{position:sticky; top:0; z-index:5; background:var(--navy); color:#fff; padding:calc(var(--st) + 10px) 16px 12px; display:flex; align-items:center; gap:10px}
+header img{width:30px; height:30px; border-radius:8px}
+header h1{font-size:18px; margin:0; flex:1; font-weight:700}
+header button{background:rgba(255,255,255,.12); border:0; color:#fff; border-radius:10px; padding:7px 10px; font-weight:600; font-size:13px; font-family:inherit}
+main{padding:14px 14px calc(var(--sb) + 86px); display:grid; gap:12px; max-width:720px; margin:0 auto}
+nav.abas{position:fixed; left:0; right:0; bottom:0; z-index:6; background:rgba(255,255,255,.96); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border-top:1px solid var(--line); display:flex; padding:6px 6px calc(var(--sb) + 6px)}
+nav.abas a{flex:1; text-align:center; text-decoration:none; color:var(--muted); font-size:11px; font-weight:600; display:grid; gap:2px; justify-items:center; padding:4px 0; border-radius:10px; position:relative}
+nav.abas a svg{width:24px; height:24px}
+nav.abas a.ativa{color:var(--navy)}
+nav.abas a .bolha{position:absolute; top:0; right:calc(50% - 22px); background:var(--bad); color:#fff; border-radius:9px; font-size:10px; min-width:17px; padding:1px 5px}
+.card{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; box-shadow:0 6px 18px rgba(15,23,42,.05)}
+.faixa{border-radius:16px; padding:14px; border:2px solid}
+.faixa .t{font-size:12px; letter-spacing:.06em; text-transform:uppercase; font-weight:700; color:var(--muted)}
+.faixa .v{font-size:18px; font-weight:800; margin-top:2px}
+.faixa .s{font-size:13px; margin-top:2px}
+.ok-f{background:var(--ok-bg); border-color:var(--ok)} .ok-f .v{color:var(--ok)}
+.warn-f{background:var(--warn-bg); border-color:var(--warn)} .warn-f .v{color:var(--warn)}
+.bad-f{background:var(--bad-bg); border-color:var(--bad)} .bad-f .v{color:var(--bad)}
+.lin{display:flex; justify-content:space-between; align-items:center; gap:8px}
+h2{font-size:17px; margin:0}
+h3{font-size:16px; margin:0}
+.sub{color:var(--muted); font-size:13px; margin:0}
+.pill{display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; border-radius:999px; padding:3px 9px; white-space:nowrap}
+.pill::before{content:""; width:7px; height:7px; border-radius:50%; background:currentColor}
+.pill.ok{color:var(--ok); background:var(--ok-bg)} .pill.warn{color:var(--warn); background:var(--warn-bg)} .pill.bad{color:var(--bad); background:var(--bad-bg)}
+.pill.info{color:var(--info); background:var(--info-bg)} .pill.neutro{color:var(--muted); background:var(--soft)}
+.grade{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px}
+.grade div{background:var(--soft); border-radius:12px; padding:8px 10px}
+.grade small{display:block; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; font-weight:600}
+.grade b{font-size:17px}
+.acao{margin-top:8px; padding:9px 11px; border-radius:10px; font-size:13px}
+.acao b{display:block}
+.acao.alta{background:var(--bad-bg)} .acao.alta b{color:var(--bad)}
+.acao.media{background:var(--warn-bg)} .acao.media b{color:var(--warn)}
+.acao.baixa{background:var(--soft)}
+.kpis{display:grid; grid-template-columns:repeat(3,1fr); gap:8px}
+.kpi{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px; text-align:center}
+.kpi b{display:block; font-size:22px; color:var(--navy)} .kpi span{font-size:11px; color:var(--muted)}
+.kpi.bad b{color:var(--bad)}
+.item{display:block; width:100%; text-align:left; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; font:inherit; color:inherit}
+.item + .item{margin-top:8px}
+.chips{display:flex; flex-wrap:wrap; gap:4px; margin-top:6px}
+.chip{font-size:12px; font-weight:700; border-radius:6px; padding:1px 7px; background:var(--bad-bg); color:var(--bad)}
+.btn{display:block; width:100%; border:0; border-radius:12px; padding:13px; font-weight:700; font-size:15px; font-family:inherit; background:var(--navy); color:#fff}
+.btn.sec{background:var(--card); color:var(--navy); border:1px solid var(--line)}
+.btn.perigo{background:var(--card); color:var(--bad); border:1px solid #f1c4c0}
+.btn:disabled{opacity:.55}
+.btn + .btn{margin-top:8px}
+select{width:100%; font-weight:500; font-size:15px; font-family:inherit; padding:11px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink)}
+label.chk{display:flex; gap:10px; align-items:center; font-size:15px; padding:6px 0}
+label.chk input{width:20px; height:20px}
+.msg{font-size:13px; padding:9px 11px; border-radius:10px; background:var(--soft)}
+.msg.bad{background:var(--bad-bg); color:var(--bad)} .msg.ok{background:var(--ok-bg); color:var(--ok)}
+details summary{color:var(--blue); font-weight:600; font-size:13px; margin-top:6px}
+pre{white-space:pre-wrap; font-size:11px; background:var(--soft); border-radius:8px; padding:8px; max-height:260px; overflow:auto}
+table{width:100%; border-collapse:collapse; font-size:13px}
+td,th{padding:7px 4px; border-bottom:1px solid var(--line); text-align:right}
+td:first-child,th:first-child{text-align:left}
+th{font-size:11px; color:var(--muted); text-transform:uppercase}
+.folha{position:fixed; inset:0; z-index:10; background:rgba(16,22,48,.45); display:flex; align-items:flex-end}
+.folha > div{background:var(--bg); width:100%; max-height:88vh; overflow:auto; border-radius:20px 20px 0 0; padding:14px 14px calc(var(--sb) + 16px)}
+.vazio{color:var(--muted); text-align:center; padding:30px 10px}
+.passos{margin:6px 0 0; padding-left:20px; font-size:14px} .passos li{margin:4px 0}
+</style>
+</head>
+<body>
+<header>
+  <img src="/icone-192.png" alt="">
+  <h1 id="titulo">Usinas</h1>
+  <button type="button" id="btAtualizar" aria-label="Atualizar">Atualizar</button>
+</header>
+
+<main>
+  <section id="v-usinas"></section>
+  <section id="v-faturas" hidden></section>
+  <section id="v-robo" hidden></section>
+  <section id="v-ajustes" hidden></section>
+</main>
+
+<nav class="abas" aria-label="Seções">
+  <a href="#usinas" data-v="usinas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Usinas<span class="bolha" id="b-usinas" hidden></span></a>
+  <a href="#faturas" data-v="faturas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h7M9 17h7"/></svg>Faturas<span class="bolha" id="b-faturas" hidden></span></a>
+  <a href="#robo" data-v="robo" id="aba-robo" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9 16h6"/></svg>Robô<span class="bolha" id="b-robo" hidden></span></a>
+  <a href="#ajustes" data-v="ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</a>
+</nav>
+
+<div class="folha" id="folha" hidden><div id="folhaC"></div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const f0 = (v, d = 0) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (x) => Number.isFinite(x) ? f0(x * 100) + "%" : "—";
+const dm = (iso) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "—";
+const mmaa = (ym) => ym ? `${ym.slice(5, 7)}/${ym.slice(0, 4)}` : "—";
+const curto = (ym) => `${ym.slice(5, 7)}/${ym.slice(2, 4)}`;
+const quando = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
+const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const NOMES = { usinas: "Usinas", faturas: "Faturas", robo: "Robô", ajustes: "Ajustes" };
+const instalado = () => window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+let EU = null, REL = null, CTL = null, ROBO = null, timerRobo = null;
+
+async function api(url, opts) {
+  const r = await fetch(url, { credentials: "same-origin", ...opts });
+  if (r.status === 401) { location.href = "/login?volta=/app"; throw new Error("login"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erro || `Erro ${r.status}`);
+  return j;
+}
+const post = (url, corpo, metodo = "POST") => api(url, { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo || {}) });
+
+/* ---------------------------------------------------------------- navegação */
+function vista() { const v = (location.hash || "#usinas").slice(1).split("?")[0]; return NOMES[v] && (v !== "robo" || EU?.admin) ? v : "usinas"; }
+function mostrar() {
+  const v = vista();
+  for (const k of Object.keys(NOMES)) $("v-" + k).hidden = k !== v;
+  document.querySelectorAll("nav.abas a").forEach((a) => a.classList.toggle("ativa", a.dataset.v === v));
+  $("titulo").textContent = NOMES[v];
+  clearTimeout(timerRobo);
+  if (v === "robo") carregarRobo();
+  if (v === "ajustes") renderAjustes();
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", mostrar);
+
+/* ---------------------------------------------------------------- usinas */
+const OP = { "Anomalia": "bad", "Atenção": "warn", "Operando normalmente": "ok" };
+function renderUsinas() {
+  const el = $("v-usinas");
+  if (!REL || !REL.usinas?.length) { el.innerHTML = `<div class="vazio">Nenhuma usina disponível para o seu acesso.</div>`; return; }
+  const us = REL.usinas, nA = us.filter((u) => u.status?.operacao === "Anomalia").length, nT = us.filter((u) => u.status?.operacao === "Atenção").length;
+  const [cls, txt, sub] = nA ? ["bad-f", `Ação necessária · ${nA} usina(s) com anomalia`, "Veja abaixo o que foi detectado e o que fazer."]
+    : nT ? ["warn-f", `Atenção · ${nT} usina(s) para acompanhar`, "Nada parado, mas vale conferir os avisos abaixo."]
+    : ["ok-f", "Todas as usinas operando normalmente", "Geração de ontem dentro do esperado e comunicação ativa."];
+  $("b-usinas").hidden = !nA; $("b-usinas").textContent = nA;
+  el.innerHTML = `<div class="faixa ${cls}"><div class="t">Status de funcionamento</div><div class="v">${txt}</div><div class="s">${sub}</div></div>
+    <p class="sub">Fonte: S-Miles (Hoymiles) · relatório de ${quando(REL.gerado_em)}</p>` +
+    us.map((u) => {
+      const st = u.status || { operacao: "—", acoes: [] };
+      return `<div class="card">
+        <div class="lin"><h3>${esc(u.apelido)}</h3><span class="pill ${OP[st.operacao] || "neutro"}">${esc(st.operacao)}</span></div>
+        <p class="sub">${f0(u.kwp)} kWp · última comunicação ${quando(u.ultima_comunicacao)}</p>
+        <div class="grade">
+          <div><small>Ontem</small><b class="num">${Number.isFinite(st.ontem_kwh) ? f0(st.ontem_kwh, 1) : "—"} kWh</b><br><span class="sub">${pct(st.ontem_pct)} do esperado</span></div>
+          <div><small>Hoje até agora</small><b class="num">${f0(u.hoje_kwh, 1)} kWh</b><br><span class="sub">${f0(u.potencia_kw, 2)} kW na leitura</span></div>
+          <div><small>7 dias</small><b class="num">${f0(u.total7)} kWh</b><br><span class="sub">${pct(u.indice7)} do esperado</span></div>
+          <div><small>Microinversores</small><b class="num">${u.micros.online}/${u.micros.total}</b><br><span class="sub">${u.micros.alarme ? u.micros.alarme + " com alarme" : st.diurno ? "online" : "fora do horário de sol"}</span></div>
+        </div>
+        ${(st.acoes || []).map((a) => `<div class="acao ${a.grav}"><b>${esc(a.alerta)}</b>${esc(a.acao)}</div>`).join("")}
+      </div>`;
+    }).join("");
+}
+
+/* ---------------------------------------------------------------- faturas */
+const SIT = { faltantes: ["bad", (l) => `Faltam ${l.faltantes.length}`], aguardando: ["ok", () => "Em dia"], em_dia: ["ok", () => "Em dia"], sem_faturas: ["neutro", () => "Sem faturas"] };
+function renderFaturas() {
+  const el = $("v-faturas");
+  if (!CTL) { el.innerHTML = `<div class="vazio">Carregando…</div>`; return; }
+  const t = CTL.totais, ls = CTL.linhas;
+  const prox = ls.filter((l) => !l.faltantes.length && l.proxima_disponivel_em && !/energisa/i.test(l.distribuidora || "")).map((l) => l.proxima_disponivel_em).sort()[0];
+  $("b-faturas").hidden = !t.faltantes; $("b-faturas").textContent = t.faltantes;
+  el.innerHTML = `<div class="kpis">
+      <div class="kpi ${t.faltantes ? "bad" : ""}"><b class="num">${t.faltantes}</b><span>faltantes</span></div>
+      <div class="kpi"><b class="num">${t.em_dia}/${t.instalacoes}</b><span>em dia</span></div>
+      <div class="kpi"><b class="num">${prox ? dm(prox) : "—"}</b><span>próxima conta</span></div></div>` +
+    (ls.length ? ls.map((l, k) => {
+      const [cls, txt] = SIT[l.situacao] || SIT.sem_faturas;
+      const disp = l.proxima_disponivel_em;
+      return `<button type="button" class="item" data-k="${k}">
+        <div class="lin"><h3>${esc(l.apelido || l.codigo_sem_zeros)}</h3><span class="pill ${cls}">${txt(l)}</span></div>
+        <p class="sub">${esc(l.codigo_sem_zeros)} · ${esc(l.titular)}${l.distribuidora ? " · " + esc(l.distribuidora) : ""}</p>
+        ${l.faltantes.length ? `<div class="chips">${l.faltantes.slice().reverse().map((m) => `<span class="chip">${curto(m)}</span>`).join("")}</div>` : ""}
+        <p class="sub" style="margin-top:6px">Última fatura ${mmaa(l.ultima)}${disp ? ` · próxima conta a partir de ${dm(disp)}` : ""}</p>
+      </button>`;
+    }).join("") : `<div class="vazio">Nenhuma instalação para o seu acesso.</div>`) +
+    `<p class="sub">Faltante = conta que já deveria ter saído (leitura prevista + ${CTL.prazo_emissao_dias ?? 5} dias) e não está salva. Controle desde ${mmaa(CTL.inicio_controle)}.</p>`;
+  el.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => abrirInstalacao(ls[Number(b.dataset.k)]));
+}
+
+async function abrirInstalacao(l) {
+  abrirFolha(`<div class="lin"><h2>${esc(l.apelido || l.codigo_sem_zeros)}</h2><button type="button" class="btn sec" style="width:auto;padding:8px 14px" data-fechar>Fechar</button></div><div class="vazio">Carregando faturas…</div>`);
+  if (!l.instalacao_id) { abrirFolha(`<div class="lin"><h2>${esc(l.apelido || l.codigo_sem_zeros)}</h2><button type="button" class="btn sec" style="width:auto;padding:8px 14px" data-fechar>Fechar</button></div><p class="msg">Esta instalação ainda não está cadastrada na plataforma.</p>`); return; }
+  try {
+    const fs = (await api(`/api/faturas?instalacao_id=${l.instalacao_id}`)).filter((f) => /^20\d\d-\d\d$/.test(f.mes_key || "")).sort((a, b) => b.mes_key.localeCompare(a.mes_key)).slice(0, 24);
+    const disp = l.proxima_disponivel_em;
+    abrirFolha(`<div class="lin"><h2>${esc(l.apelido || l.codigo_sem_zeros)}</h2><button type="button" class="btn sec" style="width:auto;padding:8px 14px" data-fechar>Fechar</button></div>
+      <p class="sub">${esc(l.codigo_sem_zeros)} · ${esc(l.titular)}</p>
+      <div class="grade"><div><small>Última leitura</small><b>${dm(l.ultima_leitura)}</b></div><div><small>Próxima leitura</small><b>${dm(l.proxima_leitura)}</b>${disp ? `<br><span class="sub">conta a partir de ${dm(disp)}</span>` : ""}</div></div>
+      ${l.faltantes.length ? `<p class="msg bad" style="margin-top:10px">Faltam: ${l.faltantes.map(mmaa).join(", ")}</p>` : ""}
+      <div class="card" style="margin-top:10px"><table><thead><tr><th>Mês</th><th>Consumo</th><th>Injetada</th><th>Total</th></tr></thead><tbody>
+      ${fs.map((f) => `<tr><td>${mmaa(f.mes_key)}<br><span class="sub">venc. ${esc(f.vencimento || "—")}</span></td><td class="num">${f0(f.consumo)} kWh</td><td class="num">${f0(f.inj)} kWh</td><td class="num">${brl(f.total)}</td></tr>`).join("") || `<tr><td colspan="4">Sem faturas.</td></tr>`}
+      </tbody></table></div>`);
+  } catch (e) { if (e.message !== "login") abrirFolha(`<p class="msg bad">${esc(e.message)}</p><button type="button" class="btn sec" data-fechar>Fechar</button>`); }
+}
+function abrirFolha(html) { $("folhaC").innerHTML = html; $("folha").hidden = false; $("folhaC").querySelectorAll("[data-fechar]").forEach((b) => b.onclick = fecharFolha); }
+function fecharFolha() { $("folha").hidden = true; }
+$("folha").addEventListener("click", (e) => { if (e.target === $("folha")) fecharFolha(); });
+
+/* ---------------------------------------------------------------- robô */
+const STP = { pendente: ["warn", "Na fila"], em_execucao: ["info", "Executando"], concluido: ["ok", "Concluído"], erro: ["bad", "Erro"], cancelado: ["neutro", "Cancelado"], abortado: ["neutro", "Abortado"] };
+async function carregarRobo() {
+  if (!EU?.admin) return;
+  try { ROBO = await api("/api/controle/robo"); renderRobo(); } catch (e) { if (e.message !== "login") $("v-robo").innerHTML = `<p class="msg bad">${esc(e.message)}</p>`; }
+}
+function renderRobo() {
+  const el = $("v-robo"), a = ROBO.agente, ag = ROBO.agendamento, ps = ROBO.pedidos;
+  const ativo = ps.find((p) => p.status === "em_execucao" || p.status === "pendente");
+  const verif = ativo && ativo.status === "em_execucao" && /aguardando você digitar a palavra/.test((ativo.log || "").slice(-1500));
+  $("b-robo").hidden = !verif; $("b-robo").textContent = "!";
+  const insts = (CTL?.linhas || []).filter((l) => !/energisa/i.test(l.distribuidora || ""));
+  el.innerHTML = `<div class="card"><div class="lin"><h3>Agente do PC</h3><span class="pill ${a.online ? "ok" : "bad"}">${a.online ? "Online" : "Offline"}</span></div>
+      <p class="sub">${a.online ? `${esc(a.maquina || "")} · versão ${esc(a.versao || "?")}` : `Visto pela última vez ${quando(a.visto_em)}. Abra o agente no PC para os pedidos rodarem.`}</p>
+      ${ag ? `<p class="sub" style="margin-top:6px">${!ag.ligado ? "Busca automática desligada." : ag.devidas.length ? `Busca automática às ${esc(ag.horario)}: ${ag.devidas.length} instalação(ões) com fatura devida.` : `Busca automática às ${esc(ag.horario)}, só quando houver conta devida. Nenhuma agora${ag.proxima ? ` · próxima a partir de ${dm(ag.proxima.disponivel_em)}` : ""}.`}</p>` : ""}</div>
+    ${verif ? `<div class="faixa bad-f"><div class="t">Ação necessária</div><div class="v">A Enel pediu a palavra de verificação</div><div class="s">Digite a palavra na conversa da Enel no WhatsApp do PC. O robô espera até 10 minutos.</div></div>` : ""}
+    <div class="card"><h3>Buscar faturas agora</h3>
+      <button type="button" class="btn" id="btTodas" style="margin-top:10px" ${ativo ? "disabled" : ""}>Faltantes de todas as instalações</button>
+      <select id="selInst" style="margin-top:10px">${insts.map((l) => `<option value="${esc(l.codigo_sem_zeros)}">${esc(l.apelido || l.titular)} · ${esc(l.codigo_sem_zeros)}${l.faltantes.length ? ` (faltam ${l.faltantes.length})` : ""}</option>`).join("")}</select>
+      <button type="button" class="btn sec" id="btUma" style="margin-top:8px" ${ativo ? "disabled" : ""}>Buscar desta instalação</button>
+      ${ativo ? `<p class="sub" style="margin-top:8px">Já há um pedido ${ativo.status === "pendente" ? "na fila" : "em execução"}.</p>` : ""}
+      <div id="roboMsg" class="msg" hidden style="margin-top:8px"></div></div>
+    <h2 style="margin-top:4px">Últimas execuções</h2>
+    ${ps.length ? ps.slice(0, 8).map((p) => {
+      const [c, t] = STP[p.status] || ["neutro", p.status], r = p.resultado || {};
+      const arqs = (r.arquivos || r.baixadas || r.faturas || []).map((x) => typeof x === "string" ? x : (x.arquivo || x.mes || JSON.stringify(x)));
+      const parado = p.status === "em_execucao" && Date.now() - new Date(p.atualizado_em || p.iniciado_em).getTime() > 10 * 60e3;
+      return `<div class="card"><div class="lin"><b>#${p.id} · ${p.alvo ? esc(String(p.alvo).split(",").join(", ")) : "Todas"}</b><span class="pill ${c}">${t}</span></div>
+        <p class="sub">${p.criado_por === "agendamento" ? "Automático" : "Manual"} · ${quando(p.criado_em)}${p.concluido_em ? " · fim " + quando(p.concluido_em) : ""}</p>
+        ${p.status === "concluido" ? `<p class="sub">${arqs.length ? `${arqs.length} fatura(s): ${arqs.map(esc).join(", ")}` : "Nenhuma fatura nova"}</p>` : r.erro ? `<p class="sub" style="color:var(--bad)">${esc(r.erro)}</p>` : ""}
+        ${p.status === "pendente" ? `<button type="button" class="btn sec" data-cancel="${p.id}" style="margin-top:8px">Cancelar</button>` : ""}
+        ${p.status === "em_execucao" ? (parado ? `<button type="button" class="btn sec" data-cancel="${p.id}" style="margin-top:8px">Encerrar (sem notícias do PC)</button>`
+          : p.abortar ? `<p class="sub" style="color:var(--warn)">Abortando… o robô para em até 30 s.</p>` : `<button type="button" class="btn perigo" data-abort="${p.id}" style="margin-top:8px">Abortar execução</button>`) : ""}
+        ${p.log ? `<details><summary>Registro</summary><pre>${esc(p.log.slice(-4000))}</pre></details>` : ""}</div>`;
+    }).join("") : `<div class="vazio">Nenhum pedido ainda.</div>`}`;
+  const msg = (t, c) => { const m = $("roboMsg"); m.hidden = !t; m.className = "msg " + (c || ""); m.textContent = t; };
+  const pedir = async (alvo) => {
+    try { const r = await post("/api/controle/pedidos", { alvo, modo: "faltantes" }); msg(r.aviso || `Pedido nº ${r.pedido.id} na fila.`, r.aviso ? "bad" : "ok"); setTimeout(carregarRobo, 1500); }
+    catch (e) { msg(e.message, "bad"); }
+  };
+  if ($("btTodas")) $("btTodas").onclick = () => pedir(null);
+  if ($("btUma")) $("btUma").onclick = () => pedir($("selInst").value);
+  el.querySelectorAll("[data-abort]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Abortar a execução do robô agora?")) return;
+    b.disabled = true; try { await post(`/api/controle/pedidos/${b.dataset.abort}/abortar`); carregarRobo(); } catch (e) { alert(e.message); b.disabled = false; }
+  });
+  el.querySelectorAll("[data-cancel]").forEach((b) => b.onclick = async () => {
+    b.disabled = true; try { await api(`/api/controle/pedidos/${b.dataset.cancel}`, { method: "DELETE" }); carregarRobo(); } catch (e) { alert(e.message); b.disabled = false; }
+  });
+  clearTimeout(timerRobo);
+  if (vista() === "robo") timerRobo = setTimeout(carregarRobo, ativo ? 15000 : 60000);
+}
+
+/* ---------------------------------------------------------------- ajustes e notificações */
+const b64u = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+async function registroSW() { return "serviceWorker" in navigator ? navigator.serviceWorker.register("/sw.js", { scope: "/" }) : null; }
+async function estadoPush() {
+  const suportado = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  if (!suportado) return { suportado };
+  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, n) => setTimeout(() => n(new Error("sw")), 3000))]).catch(() => null);
+  if (!reg) return { suportado: false };
+  const sub = await reg.pushManager.getSubscription();
+  let eventos = ["usinas", "faturas", "robo"];
+  if (sub) { try { eventos = (await api("/api/push/minha?endpoint=" + encodeURIComponent(sub.endpoint))).eventos; } catch {} }
+  return { suportado, reg, sub, eventos, permissao: Notification.permission };
+}
+async function renderAjustes() {
+  const el = $("v-ajustes");
+  if (!el.innerHTML) el.innerHTML = `<div class="vazio">Verificando notificações…</div>`;
+  const st = await estadoPush().catch(() => ({ suportado: false }));
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const EV = [["usinas", "Anomalias nas usinas"], ["faturas", "Fatura nova na plataforma"], ...(EU?.admin ? [["robo", "Robô: palavra de verificação e fim da busca"]] : [])];
+  let push;
+  if (!instalado() && ios) {
+    push = `<p class="sub">Para receber notificações no iPhone, instale o app:</p><ol class="passos"><li>No Safari, toque em <b>Compartilhar</b> (quadrado com seta).</li><li>Escolha <b>Adicionar à Tela de Início</b> e confirme.</li><li>Abra o app <b>Energia L&amp;S</b> pelo ícone e volte aqui em Ajustes.</li></ol>`;
+  } else if (!st.suportado) {
+    push = `<p class="sub">Este aparelho/navegador não aceita notificações de apps web (no iPhone é preciso iOS 16.4 ou mais recente).</p>`;
+  } else if (st.permissao === "denied") {
+    push = `<p class="msg bad">As notificações foram bloqueadas. Libere em Ajustes do iPhone → Notificações → Energia L&amp;S.</p>`;
+  } else {
+    push = `${EV.map(([k, n]) => `<label class="chk"><input type="checkbox" data-ev="${k}" ${!st.sub || st.eventos.includes(k) ? "checked" : ""}> ${n}</label>`).join("")}
+      ${st.sub ? `<button type="button" class="btn sec" id="btSalvarEv">Salvar preferências</button><button type="button" class="btn sec" id="btTeste">Enviar notificação de teste</button><button type="button" class="btn perigo" id="btDesligar">Desligar notificações neste aparelho</button>`
+        : `<button type="button" class="btn" id="btLigar">Ativar notificações</button>`}
+      <div id="pushMsg" class="msg" hidden style="margin-top:8px"></div>`;
+  }
+  el.innerHTML = `<div class="card"><h3>${esc(EU?.nome || EU?.usuario || "")}</h3><p class="sub">${EU?.admin ? "Administrador" : "Acesso de consulta"}</p></div>
+    <div class="card"><div class="lin"><h3>Notificações</h3>${st.sub ? `<span class="pill ok">Ativas</span>` : `<span class="pill neutro">Desligadas</span>`}</div><div style="margin-top:8px">${push}</div></div>
+    <div class="card"><a class="btn sec" href="/" style="text-align:center;text-decoration:none">Abrir a plataforma completa</a><button type="button" class="btn perigo" id="btSair">Sair</button></div>
+    <p class="sub" style="text-align:center">Energia L&amp;S · Lério &amp; Silva</p>`;
+  const pm = (t, c) => { const m = $("pushMsg"); if (!m) return; m.hidden = !t; m.className = "msg " + (c || ""); m.textContent = t; };
+  const eventos = () => [...el.querySelectorAll("[data-ev]")].filter((i) => i.checked).map((i) => i.dataset.ev);
+  if ($("btLigar")) $("btLigar").onclick = async () => {
+    try {
+      const p = await Notification.requestPermission();
+      if (p !== "granted") { pm("Permissão não concedida.", "bad"); return; }
+      const k = await api("/api/push/chave");
+      if (!k.ativo) { pm("O servidor ainda não está com as notificações ativas. Tente de novo em alguns minutos.", "bad"); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(k.publica) });
+      await post("/api/push/assinar", { assinatura: sub.toJSON(), eventos: eventos() });
+      await post("/api/push/teste", { endpoint: sub.endpoint }).catch(() => null);
+      renderAjustes();
+    } catch (e) { pm(e.message, "bad"); }
+  };
+  if ($("btSalvarEv")) $("btSalvarEv").onclick = async () => { try { await post("/api/push/assinar", { assinatura: st.sub.toJSON(), eventos: eventos() }); pm("Preferências salvas.", "ok"); } catch (e) { pm(e.message, "bad"); } };
+  if ($("btTeste")) $("btTeste").onclick = async () => { try { await post("/api/push/teste", { endpoint: st.sub.endpoint }); pm("Enviada. Deve chegar em alguns segundos.", "ok"); } catch (e) { pm(e.message, "bad"); } };
+  if ($("btDesligar")) $("btDesligar").onclick = async () => { try { await post("/api/push/cancelar", { endpoint: st.sub.endpoint }); await st.sub.unsubscribe(); renderAjustes(); } catch (e) { pm(e.message, "bad"); } };
+  $("btSair").onclick = async () => { await fetch("/api/logout", { method: "POST" }).catch(() => null); location.href = "/login?volta=/app"; };
+}
+
+/* ---------------------------------------------------------------- carga */
+async function carregar() {
+  const [rel, ctl] = await Promise.all([api("/api/usinas/relatorio").catch((e) => { if (e.message === "login") throw e; return null; }),
+                                        api("/api/controle/faturas").catch((e) => { if (e.message === "login") throw e; return null; })]);
+  REL = rel; CTL = ctl;
+  renderUsinas(); renderFaturas();
+  if (EU?.admin) carregarRobo();
+}
+$("btAtualizar").onclick = async () => { $("btAtualizar").disabled = true; try { await carregar(); if (vista() === "ajustes") renderAjustes(); } finally { $("btAtualizar").disabled = false; } };
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && EU) carregar().catch(() => null); });
+
+(async () => {
+  registroSW().catch(() => null);
+  try {
+    EU = await api("/api/me");
+    $("aba-robo").hidden = !EU.admin;
+    mostrar();
+    await carregar();
+  } catch (e) { if (e.message !== "login") $("v-usinas").innerHTML = `<p class="msg bad">Não consegui carregar: ${esc(e.message)}</p>`; }
+})();
+</script>
+</body>
+</html>
