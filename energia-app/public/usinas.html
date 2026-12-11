@@ -279,6 +279,7 @@ let tarifa = 0.90;
 try{ const t=parseFloat(localStorage.getItem('ls_tarifa')); if(t>0) tarifa=t; }catch(e){}
 document.getElementById('tarifa').value = tarifa.toFixed(2);
 
+const escH=(s)=>String(s??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function montar(){
 DADOS.forEach((u,i)=>{ u.cor=CORES[i%CORES.length]; u.diaKwhKwp = u.diario.map(([d,wh])=>wh==null?NaN:wh/1000/u.kwp); });
 const MES_ATUAL = PAINEL.hoje.slice(0,7);
@@ -351,10 +352,10 @@ function render(){
     const periodo = e.ini===e.fim? dataBR(e.ini) : `${dataBR(e.ini)} a ${dataBR(e.fim)}`;
     const tipo = e.zeros>0? (e.zeros===e.n?'Parada total':'Parada e baixa geração') : 'Geração muito abaixo do normal';
     return `<div class="al ${grave?'bad':'warn'}"><span class="pill ${grave?'bad':'warn'}">${grave?'Crítico':'Atenção'}</span>
-      <div><div class="q">${u.nome}: ${tipo}</div><div class="d">${periodo} · ${e.n} dia${e.n>1?'s':''} · gerou ${fmt(e.min*100)}% do esperado no pior dia, ${u.vizinhas?'enquanto a usina vizinha gerou normalmente':'enquanto as demais usinas geraram normalmente'}</div></div>
+      <div><div class="q">${escH(u.nome)}: ${tipo}</div><div class="d">${periodo} · ${e.n} dia${e.n>1?'s':''} · gerou ${fmt(e.min*100)}% do esperado no pior dia, ${u.vizinhas?'enquanto a usina vizinha gerou normalmente':'enquanto as demais usinas geraram normalmente'}</div></div>
       <div class="perda num">−${fmt(e.perda,1)} kWh<span>${brl(e.perda*tarifa)}</span></div></div>`;
   });
-  DADOS.filter(u=>!u.eventos.length).forEach(u=>al.push(`<div class="al ok"><span class="pill ok">Normal</span><div><div class="q">${u.nome}: sem ocorrências</div><div class="d">Geração dentro do padrão em todos os dias dos últimos 90 dias</div></div><div class="perda num">—</div></div>`));
+  DADOS.filter(u=>!u.eventos.length).forEach(u=>al.push(`<div class="al ok"><span class="pill ok">Normal</span><div><div class="q">${escH(u.nome)}: sem ocorrências</div><div class="d">Geração dentro do padrão em todos os dias dos últimos 90 dias</div></div><div class="perda num">—</div></div>`));
   const mic = DADOS.filter(u=>u.micAlarme||u.micOn<u.micros.length);
   if(!mic.length) al.push(`<div class="al ok"><span class="pill ok">Normal</span><div><div class="q">Microinversores</div><div class="d">Todos os ${DADOS.reduce((s,u)=>s+u.micros.length,0)} microinversores conectados e sem alarme na Hoymiles</div></div><div class="perda num">—</div></div>`);
   document.getElementById('alertas').innerHTML = al.join('');
@@ -363,7 +364,7 @@ function render(){
   document.getElementById('usinas').innerHTML = DADOS.map((u,i)=>{
     const ind=u.indice30, [l1,l2]=u.vizinhas?[0.95,0.85]:[0.8,0.6], st = !Number.isFinite(ind)?'warn':ind>=l1?'ok':ind>=l2?'warn':'bad', stTxt = st==='ok'?'Normal':st==='warn'?'Atenção':'Abaixo';
     return `<article class="us">
-      <div class="us-top"><div><h3><i style="background:${u.cor}"></i>${u.nome}</h3><div class="loc">${u.local} · ${fmt(u.kwp)} kWp</div></div><span class="pill ${st}">${stTxt}</span></div>
+      <div class="us-top"><div><h3><i style="background:${u.cor}"></i>${escH(u.nome)}</h3><div class="loc">${escH(u.local)} · ${fmt(u.kwp)} kWp</div></div><span class="pill ${st}">${stTxt}</span></div>
       <dl class="num">
         <div><dt>Agora</dt><dd>${fmt(u.real.real_power/1000,2)} kW</dd></div>
         <div><dt>Hoje</dt><dd>${fmt(u.real.today_eq/1000,1)} kWh</dd></div>
@@ -385,7 +386,7 @@ function render(){
   let h='<thead><tr><th>Usina</th>'+anos.map(a=>`<th>${a}</th>`).join('')+'</tr></thead><tbody>';
   DADOS.forEach(u=>{
     const por={}; u.mensal.forEach(([ym,v])=>{const a=ym.slice(0,4); (por[a]=por[a]||{s:0,n:0}); if(v>0||ym>u.instalacao.slice(0,7)){por[a].s+=v; por[a].n++;}});
-    h+=`<tr><td><b>${u.nome}</b></td>`+anos.map(a=>{
+    h+=`<tr><td><b>${escH(u.nome)}</b></td>`+anos.map(a=>{
       const p=por[a]; if(!p) return '<td class="neutro">—</td>';
       const val=p.s/1000/u.kwp; const ant=por[a-1];
       let v=''; if(p.n===12 && ant && ant.n===12){const x=val/(ant.s/1000/u.kwp)-1; v=`<span class="v ${x>=0?'up':'down'}">${x>=0?'+':''}${fmt(x*100,1)}%</span>`;}
@@ -427,7 +428,7 @@ function grMensal(){
      {type:'line',label:'Média do mesmo mês em anos anteriores',data:media,borderColor:'#172033',backgroundColor:'#172033',borderDash:[5,4],pointRadius:3,spanGaps:false,order:1}]},
     options:{maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:12,boxHeight:12}},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${fmt(c.parsed.y)} kWh`}}},scales:{y:{beginAtZero:true,title:{display:true,text:'kWh'}},x:{ticks:{maxRotation:0}}}}});
 }
-document.getElementById('ctrlUsina').innerHTML=DADOS.map((u,i)=>`<button type="button" data-u="${i}" aria-pressed="${i===0}">${u.nome.replace('Paróquia ','')}</button>`).join('');
+document.getElementById('ctrlUsina').innerHTML=DADOS.map((u,i)=>`<button type="button" data-u="${i}" aria-pressed="${i===0}">${escH(u.nome.replace('Paróquia ',''))}</button>`).join('');
 document.getElementById('ctrlUsina').addEventListener('click',e=>{const b=e.target.closest('button'); if(!b)return; usinaSel=+b.dataset.u; [...e.currentTarget.children].forEach(x=>x.setAttribute('aria-pressed',x===b)); grMensal();});
 document.getElementById('ctrlDias').addEventListener('click',e=>{const b=e.target.closest('button'); if(!b)return; nDias=+b.dataset.d; [...e.currentTarget.children].forEach(x=>x.setAttribute('aria-pressed',x===b)); grDiario();});
 document.getElementById('tarifa').addEventListener('input',e=>{const v=parseFloat(e.target.value); if(v>0){tarifa=v; try{localStorage.setItem('ls_tarifa',v)}catch(_){} if(!document.getElementById('v-performance').hidden) render(); else renderFat();}});
@@ -509,7 +510,7 @@ function renderFat(){
   // vínculos
   let h='<thead><tr><th>Usina</th><th>UC geradora</th><th>Titular da UC</th><th>Recebe créditos</th><th>Saldo de créditos</th><th>Última fatura</th></tr></thead><tbody>';
   FD.forEach(u=>{ const r=resumoFat(u);
-    h+=`<tr><td><b>${u.nome}</b><small>${fmt(u.kwp)} kWp · Hoymiles</small></td><td><span class="uc">${u.ucInfo.uc}</span><small>${u.ucInfo.dist}</small></td><td>${u.ucInfo.titular}</td>
+    h+=`<tr><td><b>${escH(u.nome)}</b><small>${fmt(u.kwp)} kWp · Hoymiles</small></td><td><span class="uc">${u.ucInfo.uc}</span><small>${escH(u.ucInfo.dist)}</small></td><td>${escH(u.ucInfo.titular)}</td>
       <td>${u.recebe.length? u.recebe.map(id=>`UC ${FAT.ucs[id].uc}`).join(', ') : '<span class="neutro">só a própria UC</span>'}</td>
       <td class="num"><b>${fmt(r.ult.saldo)} kWh</b><small>≈ ${fmt(r.mesesSaldo,1)} meses de consumo</small></td><td class="num">${mesBR(r.ult.mk)}<small>leitura ${r.ult.lt}</small></td></tr>`; });
   Object.keys(FAT.fat).filter(id=>!Object.values(VINC).some(v=>v.uc===id||v.recebe.includes(id)) && linhas(id).some(x=>x.inj>0)).forEach(id=>{ const l=linhas(id), ult=l[l.length-1];
@@ -525,7 +526,7 @@ function renderFat(){
     <div class="kpi"><span class="lbl">Cobertura solar</span><span class="val num">${fmt(r.cobertura*100)}<small>%</small></span><span class="det">geração ÷ consumo total</span></div>
     <div class="kpi"><span class="lbl">Saldo de créditos</span><span class="val num">${fmt(r.ult.saldo)}<small>kWh</small></span><span class="det">≈ ${fmt(r.mesesSaldo,1)} meses de consumo da rede</span></div>
     <div class="kpi"><span class="lbl">Economia estimada</span><span class="val num" style="color:var(--ok)">${brl(r.econ+r.econBenef)}</span><span class="det">${r.n} ciclos · pagou ${brl(r.pago)}${r.econBenef?` · inclui ${brl(r.econBenef)} da UC que recebe créditos`:''}</span></div>`;
-  document.getElementById('notaBalanco').textContent = `UC ${u.ucInfo.uc} · ${u.ucInfo.titular} · ${u.ucInfo.dist}. Economia estimada = consumo total × tarifa (R$ ${fmt(tarifa,2)}/kWh) − valor pago nas faturas.`;
+  document.getElementById('notaBalanco').textContent = `UC ${u.ucInfo.uc} · ${escH(u.ucInfo.titular)} · ${escH(u.ucInfo.dist)}. Economia estimada = consumo total × tarifa (R$ ${fmt(tarifa,2)}/kWh) − valor pago nas faturas.`;
 
   // gráfico
   const cs=u.ciclos.slice(-24);
@@ -549,11 +550,11 @@ function renderFat(){
   casos.forEach(([id,nome])=>{ const l=linhas(id); const k=l.findIndex(x=>x.inj>0||x.saldo>0); if(k<1){ semAntes.push(nome); return; }
     const antes=l.slice(Math.max(0,k-12),k), dep=l.slice(k).slice(-12);
     const ma=soma(antes,x=>x.total)/antes.length, md=soma(dep,x=>x.total)/dep.length;
-    a+=`<tr><td><b>${nome}</b><small class="neutro">UC ${FAT.ucs[id].uc}</small></td><td class="num">${brl(ma)}/mês <span class="v neutro">${antes.length} faturas</span></td><td class="num">${brl(md)}/mês <span class="v neutro">${dep.length} faturas</span></td><td class="num"><b class="up">${brl(ma-md)}</b> <span class="v up">−${fmt((1-md/ma)*100)}%</span></td></tr>`; });
+    a+=`<tr><td><b>${escH(nome)}</b><small class="neutro">UC ${FAT.ucs[id].uc}</small></td><td class="num">${brl(ma)}/mês <span class="v neutro">${antes.length} faturas</span></td><td class="num">${brl(md)}/mês <span class="v neutro">${dep.length} faturas</span></td><td class="num"><b class="up">${brl(ma-md)}</b> <span class="v up">−${fmt((1-md/ma)*100)}%</span></td></tr>`; });
   a+=`<tr><td colspan="4" class="neutro" style="text-align:left;white-space:normal">${semAntes.length? semAntes.join(', ')+' não tem faturas anteriores à usina na plataforma. ':''}Os valores de antes incluem as bandeiras tarifárias da época.</td></tr>`;
   document.getElementById('tbAntes').innerHTML=a+'</tbody>';
 }
-document.getElementById('ctrlFat').innerHTML=FD.map((u,i)=>`<button type="button" data-u="${i}" aria-pressed="${i===0}">${u.nome.replace('Paróquia ','')}</button>`).join('');
+document.getElementById('ctrlFat').innerHTML=FD.map((u,i)=>`<button type="button" data-u="${i}" aria-pressed="${i===0}">${escH(u.nome.replace('Paróquia ',''))}</button>`).join('');
 document.getElementById('ctrlFat').addEventListener('click',e=>{const b=e.target.closest('button'); if(!b)return; usinaFat=+b.dataset.u; [...e.currentTarget.children].forEach(x=>x.setAttribute('aria-pressed',x===b)); renderFat();});
 
 
@@ -578,12 +579,12 @@ function renderRel(){
   const p=REL.periodo; document.getElementById('rel7sub').textContent=`De ${dataBR(p.ini)} a ${dataBR(p.fim)} (dias fechados), comparando cada usina com a vizinha. Mesmo critério do e-mail diário.`;
   document.getElementById('rel7').innerHTML=REL.usinas.map(u=>{ const c=nivelCls(u.regularidade.nivel);
     const vs=Number.isFinite(u.var_semana)?`${u.var_semana>=0?'+':''}${fmt(u.var_semana*100)}% vs. semana anterior`:'';
-    return `<article class="us"><div class="us-top"><div><h3>${u.apelido}</h3><div class="loc">${fmt(u.kwp)} kWp · ${u.micros.online}/${u.micros.total} microinversores online</div></div><span class="pill ${c}">${u.regularidade.nivel}</span></div>
+    return `<article class="us"><div class="us-top"><div><h3>${escH(u.apelido)}</h3><div class="loc">${fmt(u.kwp)} kWp · ${u.micros.online}/${u.micros.total} microinversores online</div></div><span class="pill ${c}">${u.regularidade.nivel}</span></div>
       <dl class="num"><div><dt>7 dias</dt><dd>${fmt(u.total7)} kWh</dd></div><div><dt>Desempenho</dt><dd>${fmt(u.indice7*100)}% do esperado</dd></div>
       <div><dt>Produtividade</dt><dd>${fmt(u.media_kwp_dia,2)} kWh/kWp/dia</dd></div><div><dt>Variação</dt><dd>${vs||'—'}</dd></div></dl>
       <p class="reg-motivos"><b>Funcionamento:</b> ${u.regularidade.motivos.join('; ')}.</p>
       ${u.perda7>0.5?`<p class="reg-motivos" style="color:var(--bad)">Perda estimada na semana: ${fmt(u.perda7,1)} kWh (${brl(u.perda7*tarifa)}).</p>`:''}</article>`;}).join('');
-  const us=REL.usinas; let h='<thead><tr><th>Dia</th>'+us.map(u=>`<th>${u.apelido}</th>`).join('')+'</tr></thead><tbody>';
+  const us=REL.usinas; let h='<thead><tr><th>Dia</th>'+us.map(u=>`<th>${escH(u.apelido)}</th>`).join('')+'</tr></thead><tbody>';
   us[0].dias.forEach((_,j)=>{ h+=`<tr><td>${dataBR(us[0].dias[j].dia)}</td>`+us.map(u=>{const x=u.dias[j]; const ruim=x.status==='parada'||x.status==='baixa';
     return `<td class="num${ruim?' down':''}">${fmt(x.kwh,1)} kWh<small>${fmt(x.pct*100)}% do esperado${x.status==='parada'?' · parada':x.status==='baixa'?' · baixa':x.status==='sem dado'?' · sem dado':''}</small></td>`;}).join('')+'</tr>'; });
   document.getElementById('tbRel7').innerHTML=h+'</tbody>';

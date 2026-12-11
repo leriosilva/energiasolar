@@ -345,7 +345,7 @@ function renderInstalacoesTabela() {
       <td>${esc(i.endereco || "—")}</td>
       <td>${i.qtd_faturas}</td>
       <td class="row-actions">
-        <button class="small secondary" onclick='editarInstalacao(${JSON.stringify(i)})'>Editar</button>
+        <button class="small secondary" onclick="editarInstalacaoPorId(${Number(i.id)})">Editar</button>
         <button class="small ghost" onclick="limparFaturasInstalacao(${i.id})">Limpar faturas</button>
         <button class="small danger" onclick="excluirInstalacao(${i.id})">Excluir</button>
       </td>
@@ -800,3 +800,6 @@ $("exportResumoBtn").addEventListener("click", () => {
 msTitular = new MultiSelect("msTitular", { placeholder: "Todos os titulares", onChange: () => carregarAnalise() });
 msInstalacao = new MultiSelect("msInstalacao", { placeholder: "Todas as instalações", onChange: () => aplicarFiltrosAnalise() });
 carregarTitulares().catch((e) => console.error(e));
+
+// abre a edição pelo id (sem colocar os dados da instalação dentro do HTML)
+window.editarInstalacaoPorId = (id) => { const i = instData.find((x) => Number(x.id) === Number(id)); if (i) editarInstalacao(i); };
