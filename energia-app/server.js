@@ -24,7 +24,18 @@ const AGENTE_PY = path.join(__dirname, "lib", "agente_faturas_energia.py");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(express.json({ limit: "5mb" }));
+// cabeçalhos de segurança em todas as respostas
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "same-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'");
+  if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=15552000");
+  next();
+});
+app.use(express.json({ limit: "2mb" }));
 // login, perfis e acessos por titular (src/auth.js) - antes dos arquivos e das rotas
 instalarAutenticacao(app, { publicDir: path.join(__dirname, "public") });
 // módulo Usinas: painel, relatório e robô diário do S-Miles (src/usinas.js)
@@ -37,13 +48,14 @@ app.use(express.static(path.join(__dirname, "public")));
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 }, // 15 MB
+  limits: { fileSize: 15 * 1024 * 1024, files: 20 }, // 15 MB por arquivo, até 20 por envio
 });
 
 // Pequeno wrapper para tratar erros de rotas async.
 const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
   console.error(e);
-  res.status(500).json({ erro: e.message || "Erro interno" });
+  // detalhe técnico só para administradores; os demais recebem mensagem genérica
+  res.status(500).json({ erro: req.usuario?.admin ? (e.message || "Erro interno") : "Erro interno. Tente novamente." });
 });
 
 /* ============================ TITULARES ============================ */
@@ -566,7 +578,7 @@ app.post("/api/upload/excel", upload.single("arquivo"), wrap(async (req, res) =>
 }));
 
 // Importa faturas a partir de PDFs, usando o agente Python (pdfplumber).
-app.post("/api/upload/pdf", upload.array("arquivos", 50), wrap(async (req, res) => {
+app.post("/api/upload/pdf", upload.array("arquivos", 20), wrap(async (req, res) => {
   if (!req.files || !req.files.length) return res.status(400).json({ erro: "Nenhum PDF enviado." });
   const titularIdForm = req.body.titular_id ? Number(req.body.titular_id) : null;
   const substituir = String(req.body.substituir || "") === "true";
