@@ -312,7 +312,7 @@ function iniciarAgendamento() {
 /* ------------------------------------------------------------------ rotas */
 export function instalarControle(app, { publicDir }) {
   const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
-    console.error("[controle]", e); res.status(500).json({ erro: e.message || "Erro interno" });
+    console.error("[controle]", e); res.status(500).json({ erro: req.usuario?.admin ? (e.message || "Erro interno") : "Erro interno. Tente novamente." });
   });
   const soAdmin = (req, res, next) => (req.usuario?.admin ? next() : res.status(403).json({ erro: "Acesso restrito ao administrador." }));
   garantirTabelas().then(iniciarAgendamento).catch((e) => console.error("[controle] falha ao criar tabelas:", e.message));

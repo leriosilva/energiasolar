@@ -70,9 +70,24 @@ export async function notificar(evento, { titulo, corpo, url = "/app", titulares
   try {
     await iniciar();
     if (!webpush || !chaves) return 0;
-    const { rows } = await query(`SELECT id, endpoint, assinatura, admin, titulares FROM push_assinaturas
-                                   WHERE eventos ? $1`, [evento]);
-    const alvo = rows.filter((s) => s.admin || (Array.isArray(titulares) && titulares.some((t) => (s.titulares || []).map(Number).includes(Number(t)))));
+    // permissões lidas AGORA do cadastro de usuários (e não as gravadas quando o aparelho assinou):
+    // usuário desativado deixa de receber, e quem perdeu um titular deixa de receber avisos dele
+    const { rows } = await query(`
+      SELECT s.id, s.endpoint, s.assinatura, s.usuario, s.usuario_id, u.ativo, u.perfil,
+             COALESCE((SELECT json_agg(ut.titular_id) FROM usuario_titulares ut WHERE ut.usuario_id = s.usuario_id), '[]') AS tit_atuais
+        FROM push_assinaturas s LEFT JOIN usuarios u ON u.id = s.usuario_id
+       WHERE s.eventos ? $1`, [evento]);
+    const envAdmin = process.env.APP_USER && process.env.APP_PASSWORD;
+    const alvo = [];
+    for (const s of rows) {
+      let admin = false, tits = [];
+      if (Number(s.usuario_id) === 0) admin = !!envAdmin && s.usuario === process.env.APP_USER;   // administrador principal
+      else if (s.ativo === true) { admin = s.perfil === "admin"; tits = (s.tit_atuais || []).map(Number); }
+      if (!admin && !tits.length && s.ativo !== true) {           // usuário removido/desativado: apaga a assinatura
+        await query("DELETE FROM push_assinaturas WHERE id=$1", [s.id]); continue;
+      }
+      if (admin || (Array.isArray(titulares) && titulares.some((t) => tits.includes(Number(t))))) alvo.push(s);
+    }
     const carga = JSON.stringify({ titulo, corpo, url, tag: tag || evento });
     let ok = 0;
     await Promise.all(alvo.map(async (s) => {
@@ -114,7 +129,7 @@ const MANIFESTO = {
 
 export function instalarAppMovel(app, { publicDir }) {
   const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
-    console.error("[app]", e); res.status(500).json({ erro: e.message || "Erro interno" });
+    console.error("[app]", e); res.status(500).json({ erro: req.usuario?.admin ? (e.message || "Erro interno") : "Erro interno. Tente novamente." });
   });
   iniciar();
   globalThis.__notificar = notificar;   // usado pelos módulos de usinas, faturas e robô

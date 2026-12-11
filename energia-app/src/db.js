@@ -24,7 +24,8 @@ const needsSsl =
 
 export const pool = new Pool({
   connectionString,
-  ssl: needsSsl ? { rejectUnauthorized: false } : false,
+  // PGSSL_VERIFICAR=true exige certificado válido do banco (recomendado quando o provedor oferece)
+  ssl: needsSsl ? { rejectUnauthorized: process.env.PGSSL_VERIFICAR === "true" } : false,
 });
 
 // Cria as tabelas se ainda nao existirem (migracao idempotente, roda no boot).

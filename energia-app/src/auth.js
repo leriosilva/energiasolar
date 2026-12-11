@@ -71,6 +71,8 @@ function cookie(req, valor, maxAgeSeg) {
     (req.secure ? "; Secure" : "");
 }
 const envAdminConfigurado = () => Boolean(process.env.APP_USER && process.env.APP_PASSWORD);
+// marca da senha do administrador principal: trocar APP_PASSWORD derruba as sessões dele
+const versaoAdmin = () => crypto.createHmac("sha256", segredo()).update("pv|" + process.env.APP_PASSWORD).digest("base64url").slice(0, 16);
 
 /* ---------------------------------------------------------------- banco */
 let migrado = null;
@@ -90,15 +92,18 @@ function garantirTabelas() {
       titular_id  INTEGER NOT NULL REFERENCES titulares(id) ON DELETE CASCADE,
       PRIMARY KEY (usuario_id, titular_id)
     );
+    -- sobe a cada troca de senha: derruba as sessões abertas do usuário
+    ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sessao_versao INTEGER NOT NULL DEFAULT 0;
   `).then(() => console.log("[auth] tabelas de usuarios verificadas."))
     .catch((e) => { migrado = null; throw e; });
   return migrado;
 }
 
-async function carregarUsuario(id) {
-  const { rows } = await query("SELECT id, usuario, nome, perfil, ativo FROM usuarios WHERE id = $1", [id]);
+async function carregarUsuario(id, versao = 0) {
+  const { rows } = await query("SELECT id, usuario, nome, perfil, ativo, sessao_versao FROM usuarios WHERE id = $1", [id]);
   const u = rows[0];
   if (!u || !u.ativo) return null;
+  if (Number(versao || 0) !== Number(u.sessao_versao || 0)) return null; // senha trocada depois do login
   const t = await query("SELECT titular_id FROM usuario_titulares WHERE usuario_id = $1", [id]);
   return { id: u.id, usuario: u.usuario, nome: u.nome, admin: u.perfil === "admin",
     titulares: new Set(t.rows.map((r) => Number(r.titular_id))) };
@@ -114,11 +119,11 @@ async function identificar(req) {
   const s = lerCookie(req);
   if (!s) return null;
   if (s.uid === 0) {
-    return envAdminConfigurado() && s.u === process.env.APP_USER
+    return envAdminConfigurado() && s.u === process.env.APP_USER && s.pv === versaoAdmin()
       ? { id: 0, usuario: s.u, nome: "Administrador", admin: true, titulares: new Set() } : null;
   }
   await garantirTabelas();
-  return carregarUsuario(s.uid);
+  return carregarUsuario(s.uid, s.v);
 }
 
 /* ---------------------------------------------------------------- instalação no Express */
@@ -130,24 +135,25 @@ export function instalarAutenticacao(app, { publicDir }) {
   garantirTabelas().catch((e) => console.error("[auth] falha ao criar tabelas:", e.message));
   const wrap = (fn) => (req, res, next) => fn(req, res, next).catch((e) => {
     console.error(e);
-    res.status(500).json({ erro: e.message || "Erro interno" });
+    res.status(500).json({ erro: req.usuario?.admin ? (e.message || "Erro interno") : "Erro interno. Tente novamente." });
   });
 
   /* ---- login / logout ---- */
   app.post("/api/login", wrap(async (req, res) => {
     const ip = req.ip || "?";
+    if (tentativas.size > 5000) for (const [k, v] of tentativas) if (!v.ate || v.ate < Date.now()) tentativas.delete(k);
     const t = tentativas.get(ip);
     if (t && t.ate > Date.now()) return res.status(429).json({ erro: "Muitas tentativas. Aguarde 15 minutos." });
     const { usuario, senha } = req.body || {};
     let sessao = null;
     if (envAdminConfigurado() && iguais(usuario, process.env.APP_USER) & iguais(senha, process.env.APP_PASSWORD)) {
-      sessao = { uid: 0, u: process.env.APP_USER };
+      sessao = { uid: 0, u: process.env.APP_USER, pv: versaoAdmin() };
     } else if (usuario && senha) {
       await garantirTabelas();
-      const { rows } = await query("SELECT id, usuario, senha_hash, ativo FROM usuarios WHERE lower(usuario) = lower($1)",
+      const { rows } = await query("SELECT id, usuario, senha_hash, ativo, sessao_versao FROM usuarios WHERE lower(usuario) = lower($1)",
         [String(usuario).trim()]);
       const u = rows[0];
-      if (u && u.ativo && conferirSenha(senha, u.senha_hash)) sessao = { uid: u.id, u: u.usuario };
+      if (u && u.ativo && conferirSenha(senha, u.senha_hash)) sessao = { uid: u.id, u: u.usuario, v: Number(u.sessao_versao || 0) };
     }
     if (!sessao) {
       const falhas = (t?.falhas || 0) + 1;
@@ -257,7 +263,7 @@ export function instalarAutenticacao(app, { publicDir }) {
     if (ativo !== undefined) await query("UPDATE usuarios SET ativo = $1 WHERE id = $2", [Boolean(ativo), id]);
     if (senha) {
       if (String(senha).length < 8) return res.status(400).json({ erro: "A senha precisa ter pelo menos 8 caracteres." });
-      await query("UPDATE usuarios SET senha_hash = $1 WHERE id = $2", [hashSenha(senha), id]);
+      await query("UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE id = $2", [hashSenha(senha), id]);
     }
     if (titulares !== undefined) await gravarTitulares(id, titulares);
     res.json({ ok: true });

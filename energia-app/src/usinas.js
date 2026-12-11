@@ -712,7 +712,7 @@ export function iniciarAgendador() {
 /* ------------------------------------------------------------------ rotas */
 export function instalarUsinas(app, { publicDir }) {
   const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
-    console.error("[usinas]", e); res.status(500).json({ erro: e.message || "Erro interno" });
+    console.error("[usinas]", e); res.status(500).json({ erro: req.usuario?.admin ? (e.message || "Erro interno") : "Erro interno. Tente novamente." });
   });
   const soAdmin = (req, res, next) => (req.usuario?.admin ? next() : res.status(403).json({ erro: "Acesso restrito ao administrador." }));
   const filtro = (req) => (req.usuario?.admin ? null : req.usuario?.titulares || new Set());
